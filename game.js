@@ -1821,8 +1821,7 @@ const start = () => {
       bottomBar.style.transform = `translateX(-50%) scale(${clamp(room / (bottomBar.offsetWidth || 1), .65, 1)})`;
     };
     fitHud(); addEventListener("resize", fitHud);
-
-function drawBars() {
+  function drawBars() {
       const rect = renderer.domElement.getBoundingClientRect(), w = rect.width, h = rect.height, dpr = Math.min(2, window.devicePixelRatio || 1);
       const pixelWidth = Math.round(w * dpr), pixelHeight = Math.round(h * dpr);
       if (barCanvas.width !== pixelWidth || barCanvas.height !== pixelHeight) { barCanvas.width = pixelWidth; barCanvas.height = pixelHeight; }
