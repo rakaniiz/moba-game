@@ -33,6 +33,22 @@ const SURGE_MANA = 25, SURGE_SPEED = .15, SURGE_TIME = 1.5, SURGE_COOLDOWN = 4;
 const RUSH_SPEED = 2, RUSH_TIME = 2, BURN_RATIO = .03, BURN_TIME = 2, BURN_TICK = .5;
 const ITEMS_URL = "https://raw.githubusercontent.com/RakanisHyper/moba-game/main/items.json?t=";
 
+const DRAGON_SPAWN = 300, DRAGON_RESPAWN = 300, DRAGON_REWARD_GOLD = 300, DRAGON_REWARD_XP = 280;
+const DRAGON_BUFF_TIME = 120, DRAGON_DAMAGE = 1.15, DRAGON_AP = 25;
+const BRUSH_RADIUS = 4.2, BRUSH_REVEAL_DISTANCE = 3.5, REVEAL_TIME = 1.5, STEALTH_OPACITY = .45;
+const VISION_RANGE = Object.freeze({ hero: 22, minion: 13, tower: 20, core: 24 });
+const OVERDRIVE_TIME = 7, OVERDRIVE_MOVE = .25, OVERDRIVE_VAMP = .2, OVERDRIVE_REFUND = .4;
+const OVERDRIVE_AP = Object.freeze([0, .25, .4, .55]), OVERDRIVE_HASTE = Object.freeze([1, 2.5, 3, 3.5]);
+const VEXAR_RIFT_AP = .22, KAELEN_LUNGE_AP = .65;
+const WALL_CELL = 8, WALL_RADIUS = 1.5, WALL_OFFSET = 6.3;
+const LANE_GAPS = Object.freeze([-88, -44, 0, 44, 88]), LANE_GAP_HALF = 7.5;
+
+const JUNGLE_MONSTERS = deepFreeze({
+  stalker: { name: "Shadow Stalker", hp: 520, r: 1.4, dmg: 34, range: 3, rate: 1.3, speed: 6.6 },
+  brute: { name: "Stone Brute", hp: 900, r: 1.9, dmg: 46, range: 3.4, rate: .8, speed: 4.2 },
+  dragon: { name: "Dragon", hp: 2200, r: 3.4, dmg: 95, range: 5.5, rate: .55, speed: 5.5 }
+});
+
 const CHAMPIONS = deepFreeze({
   vexar: {
     name: "Vexar", role: "Ranged AD Carry", range: 11, melee: false,
@@ -41,7 +57,7 @@ const CHAMPIONS = deepFreeze({
     abilities: [
       { name: "Overclocked Barrage", cost: 45, cooldown: 14, aim: "line", range: SKILLSHOT_RANGE, desc: "Hold to aim, release to fire a purple energy bolt (range 16). The first hero, minion or camp it hits is stunned for 2s, and you gain 40% attack speed (+15% per rank) with orbiting rings for 5s." },
       { name: "Phase Surge", cost: 40, cooldown: 13, desc: "Gain a burst of 35% move speed (+6% per rank) that fades over 3s." },
-      { name: "Rift Canister", cost: 55, cooldown: 9, aim: "area", range: RIFT_RANGE, desc: "Hold to aim, release to lob a canister (range 24). It opens a radius 5 rift for 2s that damages and slows enemies by 40%." },
+      { name: "Rift Canister", cost: 55, cooldown: 9, aim: "area", range: RIFT_RANGE, desc: "Hold to aim, release to lob a canister (range 24). It opens a radius 5 rift for 2s that slows enemies by 40% and deals purple magic damage every tick: 10 + 8 per rank plus 22% AP (no AD scaling)." },
       { name: "BERSERK", cost: 100, cooldown: 70, desc: "Ultimate. For 7s gain huge attack and move speed and heal for 50% of damage dealt." }
     ]
   },
@@ -52,7 +68,7 @@ const CHAMPIONS = deepFreeze({
     abilities: [
       { name: "Serrated Volley", cost: 45, cooldown: 10, aim: "cone", range: VOLLEY_RANGE, desc: "Hold to aim. Throw a fan of knives (range 14) that damage, slow 35% for 2s and Blood Mark for 3s. Heal for 30% of damage you deal to marked enemies." },
       { name: "Executioner's Edge", cost: 35, cooldown: 11, desc: "For 4s your next attack is an overhead cleave that always crits for 185% to 245% AD, plus 27 to 87 bonus damage." },
-      { name: "Crimson Lunge", cost: 50, cooldown: 15, aim: "dash", range: DASH_DISTANCE, desc: "Hold to aim. Dash 11 units, slicing enemies. Hitting a hero, minion or camp grants a free second dash for 4s; cooldown starts afterwards." },
+      { name: "Crimson Lunge", cost: 50, cooldown: 15, aim: "dash", range: DASH_DISTANCE, desc: "Hold to aim. Dash 11 units over walls, slicing enemies for purple magic damage: 45 + 22 per rank plus 65% AP (no AD scaling). Hitting a hero, minion or camp grants a free second dash for 4s; cooldown starts afterwards." },
       { name: "Crimson Tempest", cost: 100, cooldown: 80, desc: "Ultimate (levels 6 / 12 / 18). Spin in a radius 7.5 whirlwind for heavy damage, healing 45 / 75 / 110 per hero, minion or camp hit." }
     ]
   },
@@ -63,8 +79,8 @@ const CHAMPIONS = deepFreeze({
     abilities: [
       { name: "Astral Lance", cost: 40, cooldown: 10, aim: "line", range: SKILLSHOT_RANGE, desc: "Passive: every lance hit on a hero or monster grants Astral Momentum (+1.5% move speed and +1.2 ability power per stack, max 50). Hold to aim, release to fire a piercing lance (range 16) dealing 38 + 20 per rank plus 75% of item power (AP)." },
       { name: "Gravity Snare", cost: 60, cooldown: 16, desc: "Draw an arcane circle (radius 5.5) around you. After 0.35s it detonates, damaging every enemy inside and stunning them for 2s." },
-      { name: "Umbral Echo", cost: 50, cooldown: 18, desc: "Leave a Shadow Clone for 4s. Recast before it expires to blink back to it and gain 45% move speed for 2.5s." },
-      { name: "Astral Collapse", cost: 100, cooldown: 80, desc: "Ultimate (levels 6 / 12 / 18). Detonate a radius 9 starburst for heavy AP-scaled damage and slow enemies for 2s." }
+      { name: "Umbral Echo", cost: 50, cooldown: 18, desc: "Leave a Shadow Clone for 4s. Recast before it expires to blink back to it (even over walls) and gain 45% move speed for 2.5s." },
+      { name: "Astral Overdrive", cost: 100, cooldown: 80, desc: "Ultimate (levels 6 / 12 / 18). For 7s enter an astral berserk: abilities 1, 2 and 3 recharge 2.5x / 3x / 3.5x faster, 40% of your current 1 and 2 cooldowns refund instantly, and you gain +25% / +40% / +55% AP, +25% move speed and 20% spell vamp." }
     ]
   }
 });
@@ -381,6 +397,17 @@ const start = items => {
   #a-shop .a-passive{display:block;color:#fcd34d;margin-top:3px} #a-shop .a-recipe{display:block;color:#9ca3af;margin-top:2px}
   #a-ui #a-shop #a-shopx{min-width:0;width:28px;height:28px;padding:0;font-size:20px;line-height:1}
   #a-hud #a-tip{position:absolute;display:none;transform:translateX(-50%);width:max-content;max-width:250px;font-size:12px;line-height:1.4;white-space:pre-line;z-index:7}
+  #a-tab{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:none;pointer-events:auto;width:min(980px,calc(100% - 24px));max-height:calc(100% - 40px);overflow:auto;box-sizing:border-box;background:#0f0f17ee;border:1px solid #8b5cf6;padding:14px 16px;z-index:8;box-shadow:0 0 40px #000c,0 0 26px #8b5cf655}
+  .a-tabcols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .a-team h3{margin:0 0 6px;font-size:15px;letter-spacing:3px}
+  .a-team.blue h3{color:#22d3ee} .a-team.red h3{color:#ef4444}
+  .a-row{display:grid;grid-template-columns:40px minmax(70px,1fr) 38px 56px 52px auto;gap:8px;align-items:center;padding:4px 6px;border-bottom:1px solid #26263a;font-size:12px}
+  .a-row.head{color:#9ca3af;font-size:10px;letter-spacing:1px;border-bottom:1px solid #8b5cf6}
+  .a-row.me{background:#1a1a2c} .a-row.dead{opacity:.5}
+  .a-sport{width:38px;height:38px;border-radius:50%;overflow:hidden;border:1px solid #8b5cf6} .a-sport svg{width:100%;height:100%;display:block}
+  .a-sitems{display:grid;grid-template-columns:repeat(6,24px);gap:3px}
+  .a-sitems img,.a-sitems .a-empty{width:24px;height:24px;box-sizing:border-box;display:block}
+  .a-sitems .a-empty{border:1px dashed #444}
   .a-f{position:absolute;font-weight:bold;text-shadow:0 0 3px #000;transform:translate(-50%,-50%)}`;
   document.head.appendChild(css);
   const ui = document.createElement("div"); ui.id = "a-ui"; document.body.appendChild(ui);
@@ -579,12 +606,103 @@ const start = items => {
     const W = 180, CORE_X = 165, GUARD_X = 142, FOUNTAIN_X = 162, FOUNTAIN_RADIUS = 12, MINION_START = 150;
     const laneZ = x => 18 + 54 * (1 - (x / 180) ** 2);
     const edgeZ = x => 14 + 84 * Math.max(0, 1 - (x / 185) ** 2);
+    const outerZ = x => laneZ(x) + (edgeZ(x) - laneZ(x)) * .7;
     const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
     const colorOf = team => (team === 0 ? 0x22d3ee : team === 1 ? 0xef4444 : 0xa3e635);
     const hex = color => "#" + color.toString(16).padStart(6, "0");
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const sideOf = team => (team === 0 ? -1 : 1);
     const teamName = team => (team === 0 ? "BLUE" : "RED");
+    const angleGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+    // Stealth bush patches (mirrored into all four quadrants).
+    const brushSpots = [[0, 18], [24, 0], [0, 56], [28, 60], [58, 46], [96, 36]];
+    const brushCenters = [];
+    for (const [bx, bz] of brushSpots) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const x = bx * sx, z = bz * sz;
+      if (!brushCenters.some(center => center[0] === x && center[1] === z)) brushCenters.push([x, z]);
+    }
+    const brushIndex = unit => {
+      for (let i = 0; i < brushCenters.length; i++) if (Math.hypot(unit.x - brushCenters[i][0], unit.z - brushCenters[i][1]) < BRUSH_RADIUS) return i;
+      return -1;
+    };
+    const hides = unit => unit.kind === "hero" || unit.kind === "minion";
+
+    // Jungle layout: camp alcoves (inner = Stone Brutes, outer = Shadow Stalkers) and the 5-minute center Dragon.
+    const campSpots = [[-42, 0, "brute"], [42, 0, "brute"], [0, 38, "brute"], [0, -38, "brute"], [-75, 22, "stalker"], [-75, -22, "stalker"], [75, 22, "stalker"], [75, -22, "stalker"]];
+
+    // Walls are circle colliders kept in a coarse grid; units are pushed out, dashes and blinks skip them and land clear.
+    const wallGrid = new Map(), wallSpots = [], wallLines = [];
+    const addWall = (x, z, r, tall) => {
+      const spot = { x, z, r, tall }, key = Math.floor(x / WALL_CELL) + "," + Math.floor(z / WALL_CELL);
+      wallSpots.push(spot);
+      if (!wallGrid.has(key)) wallGrid.set(key, []);
+      wallGrid.get(key).push(spot);
+    };
+    const insideWall = (x, z, pad = 0) => {
+      const cx = Math.floor(x / WALL_CELL), cz = Math.floor(z / WALL_CELL);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const list = wallGrid.get((cx + i) + "," + (cz + j));
+        if (list) for (const wall of list) if (Math.hypot(x - wall.x, z - wall.z) < wall.r + pad) return true;
+      }
+      return false;
+    };
+    const resolveWalls = unit => {
+      for (let pass = 0; pass < 2; pass++) {
+        const cx = Math.floor(unit.x / WALL_CELL), cz = Math.floor(unit.z / WALL_CELL);
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+          const list = wallGrid.get((cx + i) + "," + (cz + j));
+          if (!list) continue;
+          for (const wall of list) {
+            let dx = unit.x - wall.x, dz = unit.z - wall.z, d = Math.hypot(dx, dz);
+            const minimum = wall.r + unit.r * .6;
+            if (d >= minimum) continue;
+            if (d < .001) { dx = 1; dz = 0; d = 1; }
+            unit.x = wall.x + dx / d * minimum; unit.z = wall.z + dz / d * minimum;
+          }
+        }
+      }
+    };
+    const wallBlocked = (a, b) => {
+      const steps = Math.ceil(dist(a, b) / 2);
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        if (insideWall(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, .5)) return true;
+      }
+      return false;
+    };
+    // Melee units ignore targets they cannot walk to because of a wall.
+    const reachable = (unit, other) => !unit.melee || !wallBlocked(unit, other);
+
+    function layoutWalls() {
+      for (const lane of [-1, 1]) for (const side of [-1, 1]) {
+        let line = [];
+        for (let x = -122; x <= 122; x += 2.4) {
+          if (LANE_GAPS.some(gap => Math.abs(x - gap) < LANE_GAP_HALF)) {
+            if (line.length > 1) wallLines.push(line);
+            line = []; continue;
+          }
+          const slope = -lane * x / 300, norm = Math.hypot(slope, 1);
+          const wx = x - slope / norm * side * WALL_OFFSET, wz = lane * laneZ(x) + side * WALL_OFFSET / norm;
+          addWall(wx, wz, WALL_RADIUS, 1); line.push({ x: wx, z: wz });
+        }
+        if (line.length > 1) wallLines.push(line);
+      }
+      for (let k = 0; k < 36; k++) {
+        const angle = k / 36 * Math.PI * 2;
+        if ([0, 1, 2, 3].some(quarter => angleGap(angle, quarter * Math.PI / 2) < .42)) continue;
+        addWall(Math.cos(angle) * 11, Math.sin(angle) * 11, 1.7, 1.7);
+      }
+      for (const [cx, cz] of campSpots) {
+        const openAngle = Math.atan2(-cz, -cx);
+        for (let k = 0; k < 24; k++) {
+          const angle = k / 24 * Math.PI * 2;
+          if (angleGap(angle, openAngle) < .85) continue;
+          addWall(cx + Math.cos(angle) * 7.5, cz + Math.sin(angle) * 7.5, 1.7, 1.6);
+        }
+      }
+    }
+    layoutWalls();
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(1.75, window.devicePixelRatio || 1));
@@ -656,6 +774,14 @@ const start = items => {
         ctx.fillRect(Math.random() * size, Math.random() * size, 2, 2 + Math.random() * 3);
       }
     }, 1 / 36, 1 / 36);
+    const dirtTexture = canvasTexture(256, (ctx, size) => {
+      ctx.fillStyle = "#3a2d1f"; ctx.fillRect(0, 0, size, size);
+      const shades = ["#2f2418", "#46351f", "#2a3320", "#3b4a2a", "#33291c"];
+      for (let i = 0; i < 700; i++) {
+        ctx.fillStyle = shades[i % shades.length]; ctx.beginPath();
+        ctx.ellipse(Math.random() * size, Math.random() * size, 2 + Math.random() * 9, 1 + Math.random() * 5, Math.random() * 3.14, 0, 6.29); ctx.fill();
+      }
+    });
     const stoneTexture = canvasTexture(256, (ctx, size) => {
       ctx.fillStyle = "#171824"; ctx.fillRect(0, 0, size, size);
       const tile = size / 4;
@@ -717,6 +843,27 @@ const start = items => {
         }
       }
 
+      // Sunken dirt and moss jungle paths linking the camps, the center and the lane cut-throughs.
+      const dirt = new THREE.MeshStandardMaterial({ map: dirtTexture, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      const moss = new THREE.MeshStandardMaterial({ color: 0x1f3d25, roughness: 1, transparent: true, opacity: .8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+      const jungleRoutes = [];
+      const addRoute = (points, mirrorX, mirrorZ) => {
+        for (const sx of mirrorX ? [-1, 1] : [1]) for (const sz of mirrorZ ? [-1, 1] : [1]) jungleRoutes.push(points.map(([x, z]) => [x * sx, z * sz]));
+      };
+      addRoute([[0, 0], [18, 0], [35, 0]], true, false);
+      addRoute([[0, 0], [0, 19], [0, 31]], false, true);
+      addRoute([[26, 0], [38, 13], [56, 19], [68, 21]], true, true);
+      addRoute([[0, 22], [12, 34], [12, 52], [2, 64], [0, 70]], true, true);
+      addRoute([[36, 8], [42, 28], [44, 50], [44, 68]], true, true);
+      addRoute([[56, 19], [70, 38], [82, 50], [88, 58]], true, true);
+      const corridor = [];
+      for (let x = -130; x <= 130; x += 20) corridor.push([x, outerZ(x)]);
+      addRoute(corridor, false, true);
+      for (const route of jungleRoutes) {
+        const smooth = new THREE.SplineCurve(route.map(([x, z]) => new THREE.Vector2(x, z))).getPoints(route.length * 8).map(p => ({ x: p.x, z: p.y }));
+        ribbon(smooth, 7.4, .04, moss, 8); ribbon(smooth, 5, .06, dirt, 8);
+      }
+
       const runes = new THREE.MeshBasicMaterial({ map: runeTexture, transparent: true, depthWrite: false, side: THREE.DoubleSide });
       for (const side of [-1, 1]) {
         const border = [], cap = [];
@@ -724,6 +871,7 @@ const start = items => {
         for (let z = -13; z <= 13; z += 2) cap.push({ x: side * 184, z });
         ribbon(border, 2.4, .12, runes, 9); ribbon(cap, 2.4, .13, runes, 9);
       }
+      wallLines.forEach(line => ribbon(line, 1.1, 2.7, runes, 8));
 
       const rim = [];
       outline.forEach((point, i) => {
@@ -758,20 +906,38 @@ const start = items => {
       instances(geo("Dodecahedron", 1, 0), standard(0x2b2d3f, .03), rocks);
       instances(geo("Octahedron", 1, 0), standard(0x8b5cf6, .9), crystals);
 
-      const brushSpots = [[0, 18], [24, 0], [0, 56], [28, 60], [58, 46], [96, 36]];
+      // Lane boundary walls, the center pit cliffs and the camp alcoves: rocky blocks with purple rune crystals.
+      const wallRocks = [], wallCrystals = [];
+      wallSpots.forEach((spot, i) => {
+        const size = spot.r * 1.25, height = size * .9 * spot.tall;
+        wallRocks.push({ x: spot.x, y: height * .6, z: spot.z, rx: Math.random() * .3, ry: Math.random() * 6, sx: size, sy: height, sz: size });
+        if (spot.tall > 1) wallRocks.push({ x: spot.x + Math.random() - .5, y: height * 1.5, z: spot.z + Math.random() - .5, ry: Math.random() * 6, sx: size * .75, sy: height * .6, sz: size * .75 });
+        if (i % 3 === 0) wallCrystals.push({ x: spot.x + Math.random() - .5, y: height * (spot.tall > 1 ? 2.1 : 1.5), z: spot.z + Math.random() - .5, rx: Math.random() * .5 - .25, rz: Math.random() * .5 - .25, sx: .45, sy: 1 + Math.random() * .9, sz: .45 });
+      });
+      instances(geo("Dodecahedron", 1, 0), standard(0x343650, .06), wallRocks);
+      instances(geo("Octahedron", 1, 0), standard(0x8b5cf6, .95), wallCrystals);
+
       const blades = [], placed = new Set();
       for (const [bx, bz] of brushSpots) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         const x = bx * sx, z = bz * sz, key = `${x},${z}`;
         if (placed.has(key)) continue;
         placed.add(key);
         for (let k = 0; k < 34; k++) {
-          const angle = Math.random() * 6.29, radius = Math.sqrt(Math.random()) * 4.2, height = .8 + Math.random() * .8;
+          const angle = Math.random() * 6.29, radius = Math.sqrt(Math.random()) * BRUSH_RADIUS, height = .8 + Math.random() * .8;
           blades.push({ x: x + Math.cos(angle) * radius, y: height, z: z + Math.sin(angle) * radius, rx: Math.random() * .4 - .2, rz: Math.random() * .4 - .2, sx: .7, sy: height, sz: .7 });
         }
       }
       instances(geo("Cone", .6, 2, 4), standard(0x16a34a, .18, { transparent: true, opacity: .72 }), blades);
     }
     buildArena();
+
+    // Fog of War shroud lying over the ground; redrawn a few times a second with holes around allied vision.
+    const FOG_W = 400, FOG_H = 220;
+    const fogCanvas = document.createElement("canvas"); fogCanvas.width = 512; fogCanvas.height = 282;
+    const fogCtx = fogCanvas.getContext("2d"), fogTexture = new THREE.CanvasTexture(fogCanvas);
+    const fogPlane = new THREE.Mesh(new THREE.PlaneGeometry(FOG_W, FOG_H), new THREE.MeshBasicMaterial({ map: fogTexture, transparent: true, depthWrite: false }));
+    fogPlane.rotation.x = -Math.PI / 2; fogPlane.position.y = .45; fogPlane.renderOrder = 2; scene.add(fogPlane);
+    let fogTimer = 0;
 
     const pads = [-1, 1].map(side => ({ x: side * FOUNTAIN_X, z: 0, r: FOUNTAIN_RADIUS }));
     pads.forEach((pad, team) => {
@@ -784,9 +950,9 @@ const start = items => {
     const onPad = hero => Math.hypot(hero.x - pads[hero.team].x, hero.z - pads[hero.team].z) < FOUNTAIN_RADIUS;
 
     let units = [], projectiles = [], zones = [], over = false, winnerTeam = null, time = 0, waveTimer = FIRST_WAVE, wave = 0, locked = false;
-    let nextId = 1, shake = 0, player = null, eventQueue = [], bannerTimer = 0, snapshotCount = 0;
+    let nextId = 1, shake = 0, player = null, eventQueue = [], bannerTimer = 0, snapshotCount = 0, dragonIn = DRAGON_SPAWN;
     let bannerQueue = [], bannerBusy = false, bannerShownAt = 0;
-    const unitById = new Map(), camps = [], heroes = [], cores = [];
+    const unitById = new Map(), camps = [], heroes = [], cores = [], visible = [new Set(), new Set()];
     const fx = [], floats = [], particles = [], ghosts = [];
 
     const burst = (x, y, z, color, count = 8, speed = 6) => {
@@ -869,10 +1035,11 @@ const start = items => {
       cleave: id => animate(id, "cleave", .5),
       spin: id => animate(id, "spin", .8),
       dash: id => animate(id, "dashFx", .25),
-      damage: (targetId, sourceId, amount, crit, x, z, color) => {
+      damage: (targetId, sourceId, amount, crit, x, z, color, magic) => {
         const target = unitById.get(targetId); if (target) target.flash = .08;
-        if (sourceId === player.id || targetId === player.id) floatText(x, z, Math.round(amount) + (crit ? "!" : ""), crit ? "#fbbf24" : targetId === player.id ? "#f87171" : "#fff");
-        burst(x, 1.6, z, color, 3, 4);
+        if (target && target.fogHidden) return;
+        if (sourceId === player.id || targetId === player.id) floatText(x, z, Math.round(amount) + (crit ? "!" : ""), crit ? "#fbbf24" : magic ? "#c084fc" : targetId === player.id ? "#f87171" : "#fff");
+        burst(x, 1.6, z, magic ? 0xc084fc : color, 3, 4);
       },
       reward: (x, z, gold) => floatText(x, z, "+" + gold, "#facc15", 4),
       fountain: (heroId, x, z, hp, mana) => {
@@ -890,7 +1057,7 @@ const start = items => {
       if (isHost) eventQueue.push([name, ...args]);
     };
 
-    function createModel(kind, team, ranged, champion) {
+    function createModel(kind, team, ranged, champion, variant) {
       const model = new THREE.Group(), materials = [], palette = {}, rig = {};
       const paint = (color, glow = .12) => {
         const key = `${color}|${glow}`;
@@ -1103,32 +1270,84 @@ const start = items => {
           part(rig.shards, geo("Octahedron", .6), accent, Math.cos(angle) * 5.2, k % 2, Math.sin(angle) * 5.2).scale.y = 2;
         }
         height = 12;
-      } else {
-        const hide = paint(0x4d7c0f, .15), horn = paint(0xe7e5c4, .1);
-        rig.hips = pivot(model, 0, 1.5, 0);
-        part(rig.hips, geo("Dodecahedron", 1.25, 0), hide).scale.set(1.05, .85, 1.3);
-        for (let k = 0; k < 4; k++) part(rig.hips, geo("Cone", .24, .8, 4), accent, 0, 1.12 - Math.abs(k - 1.5) * .14, .75 - k * .5);
-        rig.head = pivot(rig.hips, 0, .35, 1.55);
-        part(rig.head, geo("Dodecahedron", .72, 0), hide);
-        part(rig.head, geo("Box", .7, .3, .55), dark, 0, -.35, .4);
+      } else if (variant === "dragon") {
+        const scale = paint(0x991b1b, .3), belly = paint(0xf59e0b, .35), bone = paint(0xe7e5c4, .12), ember = paint(0xfb923c, 1), membrane = paint(0x7c2d12, .3);
+        rig.baseY = 2.7; rig.headZ = 3.4;
+        rig.hips = pivot(model, 0, 2.7, 0);
+        part(rig.hips, geo("Dodecahedron", 2.2, 0), scale).scale.set(1, .85, 1.7);
+        part(rig.hips, geo("Dodecahedron", 1.9, 0), belly, 0, -.6, .1).scale.set(.85, .6, 1.5);
+        for (let k = 0; k < 6; k++) part(rig.hips, geo("Cone", .3, 1.1 - k * .08, 4), bone, 0, 1.75 - Math.abs(k - 2) * .1, 2.1 - k * .8);
+        part(rig.hips, geo("Dodecahedron", .9, 0), scale, 0, .7, 2.4);
+        part(rig.hips, geo("Dodecahedron", .75, 0), scale, 0, 1, 3);
+        rig.head = pivot(rig.hips, 0, 1.1, 3.4);
+        part(rig.head, geo("Dodecahedron", 1.05, 0), scale).scale.set(.9, .8, 1.3);
+        part(rig.head, geo("Box", .9, .5, 1.1), scale, 0, -.25, .9);
+        part(rig.head, geo("Box", .8, .2, 1), dark, 0, -.65, .7);
         for (const side of [-1, 1]) {
-          const hornMesh = part(rig.head, geo("Cone", .2, 1.25, 5), horn, side * .65, .65, .1);
-          hornMesh.rotation.set(.35, 0, -side * .75);
-          part(rig.head, geo("Box", .16, .1, .1), sharedBasic(0xfde047), side * .27, .12, .66, false);
+          part(rig.head, geo("Cone", .22, 1.6, 5), bone, side * .55, .8, -.3).rotation.z = -side * .45;
+          part(rig.head, geo("Box", .18, .12, .12), ember, side * .42, .22, .75, false);
         }
-        rig.legs = [[-.8, .75], [.8, .75], [-.8, -.8], [.8, -.8]].map(([x, z]) => {
-          const leg = pivot(rig.hips, x, -.35, z);
-          part(leg, geo("Box", .46, 1.1, .5), hide, 0, -.55, 0);
-          part(leg, geo("Box", .52, .2, .66), dark, 0, -1.06, .1);
+        rig.wings = [-1, 1].map(side => {
+          const wing = pivot(rig.hips, side * 1.6, 1.4, -.3);
+          part(wing, geo("Box", 4.6, .1, 3), membrane, side * 2.4, 0, -.3);
+          part(wing, geo("Box", 4.8, .2, .25), bone, side * 2.4, .08, .9);
+          part(wing, geo("Cone", .2, 1.2, 4), bone, side * 4.8, .05, .9).rotation.z = -side * Math.PI / 2;
+          return wing;
+        });
+        rig.tail = pivot(rig.hips, 0, .1, -2.6);
+        part(rig.tail, geo("Cone", .9, 4.5, 5), scale, 0, 0, -2.2).rotation.x = -Math.PI / 2;
+        part(rig.tail, geo("Octahedron", .5), ember, 0, 0, -4.7).scale.z = 1.6;
+        rig.legs = [[-1.3, 1.2], [1.3, 1.2], [-1.3, -1.3], [1.3, -1.3]].map(([x, z]) => {
+          const leg = pivot(rig.hips, x, -.9, z);
+          part(leg, geo("Box", .7, 1.6, .8), scale, 0, -.8, 0);
+          part(leg, geo("Box", .8, .25, 1.1), bone, 0, -1.6, .2);
           return leg;
         });
-        height = 4;
+        height = 8.5;
+      } else if (variant === "stalker") {
+        const fur = paint(0x3b0764, .35), spike = paint(0xc4b5fd, .4), eye = paint(0xf0abfc, 1);
+        rig.baseY = 1.25; rig.headZ = 1.35;
+        rig.hips = pivot(model, 0, 1.25, 0);
+        part(rig.hips, geo("Dodecahedron", 1, 0), fur).scale.set(.85, .7, 1.5);
+        for (let k = 0; k < 5; k++) part(rig.hips, geo("Cone", .16, .85, 4), spike, 0, .7, 1 - k * .5);
+        part(rig.hips, geo("Cone", .3, 1.8, 5), fur, 0, .1, -1.8).rotation.x = -Math.PI / 2;
+        rig.head = pivot(rig.hips, 0, .3, 1.35);
+        part(rig.head, geo("Dodecahedron", .55, 0), fur).scale.set(.9, .8, 1.25);
+        for (const side of [-1, 1]) {
+          part(rig.head, geo("Box", .14, .1, .1), eye, side * .24, .12, .55, false);
+          part(rig.head, geo("Cone", .12, .5, 4), spike, side * .3, .55, -.1);
+        }
+        rig.legs = [[-.55, .7], [.55, .7], [-.55, -.7], [.55, -.7]].map(([x, z]) => {
+          const leg = pivot(rig.hips, x, -.4, z);
+          part(leg, geo("Box", .26, .85, .28), dark, 0, -.42, 0);
+          return leg;
+        });
+        height = 2.8;
+      } else {
+        const stone = paint(0x6b7280, .1), moss = paint(0x4d7c0f, .2), rune = paint(0xa78bfa, 1);
+        rig.baseY = 1.9; rig.headZ = 1.5;
+        rig.hips = pivot(model, 0, 1.9, 0);
+        part(rig.hips, geo("Dodecahedron", 1.5, 0), stone).scale.set(1.1, .95, 1.25);
+        part(rig.hips, geo("Dodecahedron", .8, 0), moss, .4, .9, -.2);
+        part(rig.hips, geo("Dodecahedron", .6, 0), moss, -.6, .7, .6);
+        for (let k = 0; k < 3; k++) part(rig.hips, geo("Octahedron", .3), rune, (k - 1) * .6, 1.35, -.3 + k * .2).scale.y = 2;
+        rig.head = pivot(rig.hips, 0, .35, 1.5);
+        part(rig.head, geo("Dodecahedron", .7, 0), stone).scale.set(1, .85, 1);
+        part(rig.head, geo("Box", .8, .12, .12), rune, 0, .1, .6, false);
+        part(rig.head, geo("Box", .9, .3, .5), dark, 0, -.4, .35);
+        rig.legs = [[-.9, .8], [.9, .8], [-.9, -.8], [.9, -.8]].map(([x, z]) => {
+          const leg = pivot(rig.hips, x, -.5, z);
+          part(leg, geo("Box", .7, 1.2, .7), stone, 0, -.6, 0);
+          part(leg, geo("Box", .8, .25, .9), dark, 0, -1.2, .1);
+          return leg;
+        });
+        height = 4.4;
       }
       return { model, materials, rig, h: height };
     }
 
     function spawn(kind, team, x, z, props = {}, id = null) {
-      const root = new THREE.Group(), visual = createModel(kind, team, props.ranged, props.champion);
+      const root = new THREE.Group(), visual = createModel(kind, team, props.ranged, props.champion, props.variant);
       root.add(visual.model); root.position.set(x, 0, z); scene.add(root);
       const facing = team === 0 ? Math.PI / 2 : -Math.PI / 2;
       visual.model.rotation.y = facing;
@@ -1136,7 +1355,8 @@ const start = items => {
         id: id === null ? nextId++ : id, kind, team, x, z, prevX: x, prevZ: z, netX: x, netZ: z, facing, vel: 0, stride: Math.random() * 6,
         r: 1, maxHp: props.hp || 1, hp: props.hp || 1, dmg: 0, range: 0, cd: 0, rate: 1, speed: 0, slow: 0, knifeSlow: 0, stun: 0,
         marks: {}, markTime: 0, markMesh: null, stunMesh: null, shieldMesh: null, cleave: 0, spin: 0, dashFx: 0,
-        kick: 0, aim: 0, flash: 0, flashing: false, aimId: 0, burn: null, lateral: 0, root, ...visual, ...props
+        kick: 0, aim: 0, flash: 0, flashing: false, aimId: 0, burn: null, lateral: 0, root,
+        variant: "", reveal: 0, stealth: false, bush: -1, fogHidden: false, ghostly: false, swings: 0, stuck: 0, ...visual, ...props
       };
       if (kind === "tower") {
         unit.ringMesh = flatRing(scene, unit.range - .25, unit.range, glowMaterial(colorOf(team), .22), .2, 64);
@@ -1162,12 +1382,15 @@ const start = items => {
       return true;
     };
     const isStructure = unit => unit.kind === "tower" || unit.kind === "core";
+    // Fog of War and bush stealth: a team can only target enemies in its visible set (own units and structures are always seen).
+    const seenBy = (team, unit) => team === 2 || unit.team === team || visible[team].has(unit.id);
     const nearest = (from, range, predicate = () => true) => {
       let best = null, bestDistance = range;
       for (const other of units) {
-        if (!hostile(from, other) || !predicate(other)) continue;
+        if (!hostile(from, other)) continue;
         const d = dist(from, other) - other.r;
-        if (d < bestDistance) { bestDistance = d; best = other; }
+        if (d >= bestDistance || !seenBy(from.team, other) || !predicate(other)) continue;
+        bestDistance = d; best = other;
       }
       return best;
     };
@@ -1184,9 +1407,20 @@ const start = items => {
     const maxOf = unit => (unit.st ? unit.st.maxHp : unit.maxHp);
     const slowFactor = unit => (unit.slow > 0 ? .6 : unit.knifeSlow > 0 ? 1 - KNIFE_SLOW : 1);
     const faceToward = (unit, tx, tz) => { unit.facing = Math.atan2(tx - unit.x, tz - unit.z); };
-    const keepInArena = unit => {
+    const clampArena = unit => {
       unit.x = clamp(unit.x, -W, W);
       const limit = edgeZ(unit.x) - 1.5; unit.z = clamp(unit.z, -limit, limit);
+    };
+    const keepInArena = unit => {
+      clampArena(unit);
+      if (!unit.flying) resolveWalls(unit);
+    };
+    // Dashes and blinks pass over walls but must finish outside every wall collider.
+    const landOutsideWalls = (unit, dx = 0, dz = 0) => {
+      for (let i = 0; i < 12 && insideWall(unit.x, unit.z, unit.r * .6); i++) {
+        if (dx || dz) { unit.x += dx * .5; unit.z += dz * .5; clampArena(unit); } else break;
+      }
+      resolveWalls(unit); clampArena(unit);
     };
     const moveToward = (unit, tx, tz, speed, dt) => {
       const dx = tx - unit.x, dz = tz - unit.z, d = Math.hypot(dx, dz);
@@ -1205,6 +1439,26 @@ const start = items => {
       const t = clamp(((point.x - ax) * dx + (point.z - az) * dz) / lengthSquared, 0, 1);
       return Math.hypot(point.x - ax - dx * t, point.z - az - dz * t);
     };
+
+    // Bush stealth: heroes and minions inside a patch are hidden unless revealed by timer, by an enemy in the same patch or within 3.5 units.
+    function updateStealth() {
+      for (const unit of units) unit.bush = !unit.dead && hides(unit) ? brushIndex(unit) : -1;
+      for (const unit of units) {
+        unit.stealth = unit.bush >= 0 && !(unit.reveal > 0)
+          && !units.some(other => !other.dead && hides(other) && other.team !== unit.team && (other.bush === unit.bush || dist(other, unit) < BRUSH_REVEAL_DISTANCE));
+      }
+    }
+    // Fog of War: enemies are visible only inside allied vision (hero 22, minion 13, tower 20, core 24) and when not stealthed.
+    function computeVision(team) {
+      const set = visible[team]; set.clear();
+      const watchers = units.filter(unit => unit.team === team && !unit.dead && VISION_RANGE[unit.kind]);
+      for (const unit of units) {
+        if (unit.dead) continue;
+        if (unit.team === team || isStructure(unit)) { set.add(unit.id); continue; }
+        if (unit.stealth) continue;
+        if (watchers.some(watcher => dist(watcher, unit) <= VISION_RANGE[watcher.kind])) set.add(unit.id);
+      }
+    }
 
     // shape: 0 homing/orb sphere, 1 knife, 2 Vexar bolt, 3 Lyra lance.
     function createShotMesh(color, size, shape = 0, angle = 0) {
@@ -1253,15 +1507,18 @@ const start = items => {
       }
     }
 
-    function hurt(target, amount, source, crit = false, ability = false) {
+    function hurt(target, amount, source, crit = false, ability = false, magic = false) {
       if (target.dead || over || !open(target)) return 0;
       const dealt = Math.min(amount, hpOf(target));
       if (target.st) target.st.hit(amount); else target.hp -= amount;
       if (target.kind === "hero") target.recall = 0;
       if (target.kind === "camp" && source && source.kind === "hero") target.aggro = source;
-      if (source && source.b && source.b.ult > 0) source.st.heal(amount * .5);
+      if (source && source.b && source.b.ult > 0) {
+        if (source.champion === "vexar") source.st.heal(amount * .5);
+        else if (source.champion === "lyra" && ability) source.st.heal(dealt * OVERDRIVE_VAMP);
+      }
       if (source && !source.dead && target.marks[source.id] > 0) source.st.heal(dealt * MARK_HEAL);
-      emit("damage", target.id, source ? source.id : 0, amount, crit, target.x, target.z, colorOf(target.team));
+      emit("damage", target.id, source ? source.id : 0, amount, crit, target.x, target.z, colorOf(target.team), magic);
       if (source && source.kind === "hero" && !source.dead) heroHitEffects(source, target, ability);
       if (hpOf(target) <= 0) kill(target, source);
       return dealt;
@@ -1270,7 +1527,7 @@ const start = items => {
     function applyStun(target, duration) {
       if (target.dead || isStructure(target) || !open(target)) return;
       target.stun = Math.max(target.stun, duration);
-      if (target.kind === "hero") { target.recall = 0; target.dash = null; endDashCharge(target); }
+      if (target.kind === "hero") { target.recall = 0; target.dash = null; endDashCharge(target); resolveWalls(target); }
       emit("burst", target.x, target.h + 1, target.z, 0xfde047, 8, 5); emit("sound", 700, .12, "triangle", .1, -250);
     }
 
@@ -1291,7 +1548,7 @@ const start = items => {
 
     function kill(target, source) {
       target.dead = true;
-      const color = colorOf(target.team);
+      const color = colorOf(target.team), dragonKill = target.variant === "dragon";
       if (target.kind === "tower" || target.kind === "core") {
         emit("shake", 1.4); emit("ring", target.x, target.z, 14, color, .9);
         emit("burst", target.x, 4, target.z, color, 40, 14); emit("sound", 90, .6, "sawtooth", .3, -50);
@@ -1301,36 +1558,55 @@ const start = items => {
         emit("shake", .5); target.deaths++; target.respawn = 5 + target.st.level * 1.5;
         announceHeroKill(target, source);
         target.root.visible = false; target.target = null; target.moveTo = null; target.recall = 0;
-        target.dash = null; target.b.edge = 0; endDashCharge(target);
+        target.dash = null; target.b.edge = 0; target.b.dragon = 0; endDashCharge(target);
         if (target.b.echo > 0) { target.b.echo = 0; target.st.setCd(2, target.echoCooldown); }
         target.b.blink = 0; target.b.surge = 0; target.b.rush = 0; target.stun = 0; target.burn = null;
         target.marks = {}; target.markTime = 0; target.slow = 0; target.knifeSlow = 0;
         emit("sound", 200, .4, "sawtooth", .2, -150);
       }
-      const gold = { minion: 22, camp: 75, hero: 300, tower: 150, core: 0 }[target.kind] || 0;
-      const xp = { minion: 42, camp: 90, hero: 200, tower: 100 }[target.kind] || 0;
+      const gold = dragonKill ? DRAGON_REWARD_GOLD : { minion: 22, camp: 75, hero: 300, tower: 150, core: 0 }[target.kind] || 0;
+      const xp = dragonKill ? DRAGON_REWARD_XP : { minion: 42, camp: 90, hero: 200, tower: 100 }[target.kind] || 0;
       if (source && source.kind === "hero") {
         source.st.gain(gold); emit("reward", target.x, target.z, gold);
         if (target.kind === "minion" || target.kind === "camp") source.cs++;
         if (target.kind === "hero") source.kills++;
-        if (target.kind === "camp") { source.b.ad = 30; source.st.heal(source.st.maxHp * .15); emit("ring", source.x, source.z, 4, 0xa3e635, .6); }
+        if (target.kind === "camp") {
+          if (dragonKill) {
+            source.b.dragon = DRAGON_BUFF_TIME; source.st.heal(source.st.maxHp * .3);
+            emit("ring", source.x, source.z, 8, 0xf59e0b, .8);
+          } else { source.b.ad = 30; source.st.heal(source.st.maxHp * .15); emit("ring", source.x, source.z, 4, 0xa3e635, .6); }
+        }
       }
-      const nearby = heroes.filter(hero => hero.team !== target.team && !hero.dead && dist(hero, target) < 30);
+      if (dragonKill) {
+        const slayer = source && source.kind === "hero" ? source : null;
+        emit("announce", slayer ? `${teamName(slayer.team)} TEAM SLAYED THE DRAGON!` : "THE DRAGON HAS BEEN SLAIN!", slayer ? colorOf(slayer.team) : 0xf59e0b);
+        emit("shake", 1.2); emit("burst", target.x, 3, target.z, 0xf97316, 40, 14);
+      }
+      const nearby = heroes.filter(hero => hero.team !== target.team && !hero.dead && dist(hero, target) < 30 && (!dragonKill || !source || source.team === hero.team));
       nearby.forEach(hero => {
         if (hero.st.addXp(xp / nearby.length)) { emit("ring", hero.x, hero.z, 6, 0xfacc15, .8); emit("sound", 660, .3, "triangle", .2, 400); }
       });
-      if (target.kind === "camp") { const camp = camps.find(c => c.unit === target); if (camp) camp.timer = 60; }
+      if (target.kind === "camp") { const camp = camps.find(c => c.unit === target); if (camp) camp.timer = camp.respawn; }
       if (target.kind === "core") finish(target.team === 0 ? 1 : 0);
       if (target.kind !== "hero") removeUnit(target);
     }
 
     function attack(unit, target) {
-      unit.cd = 1 / unit.rate; faceToward(unit, target.x, target.z); emit("swing", unit.id);
+      unit.cd = 1 / unit.rate; unit.reveal = REVEAL_TIME; faceToward(unit, target.x, target.z); emit("swing", unit.id);
       if (unit.melee) {
         emit("slash", unit.x, unit.z, target.x, target.z, unit.kind === "minion" ? colorOf(unit.team) : 0xffffff);
         emit("burst", target.x, 1.4, target.z, 0xffffff, 3, 4);
         hurt(target, unit.dmg, unit);
       } else shoot(unit, target, unit.dmg, unit.kind === "tower" ? colorOf(unit.team) : 0xfde68a, false, unit.kind === "tower" ? 34 : 24);
+    }
+
+    function dragonSlam(dragon) {
+      for (const enemy of units) {
+        if (enemy.kind !== "hero" || enemy.dead || dist(dragon, enemy) > 8) continue;
+        hurt(enemy, 70, dragon);
+      }
+      emit("ring", dragon.x, dragon.z, 8, 0xf97316, .6); emit("burst", dragon.x, 1, dragon.z, 0xf97316, 24, 12);
+      emit("shake", .7); emit("sound", 90, .5, "sawtooth", .25, -40);
     }
 
     for (const team of [0, 1]) {
@@ -1344,11 +1620,23 @@ const start = items => {
         inners.push(spawn("tower", team, side * 112, lane * laneZ(side * 112), { hp: 2400, r: 1.8, range: 17, dmg: 95, rate: .8, tier: "inner", prot: outer, label: `INNER ${laneName} TOWER` }));
       }
     }
-    for (const [campX, campZ] of [[-42, 0], [42, 0], [0, 38], [0, -38], [-75, 22], [-75, -22], [75, 22], [75, -22]]) {
-      const camp = { timer: 0, unit: null };
-      camp.make = () => { camp.unit = spawn("camp", 2, campX, campZ, { hp: 550, r: 1.6, dmg: 28, range: 3, rate: 1, melee: true, speed: 5, home: { x: campX, z: campZ } }); };
+    const monsterProps = (variant, x, z) => {
+      const monster = JUNGLE_MONSTERS[variant];
+      return { variant, hp: monster.hp, r: monster.r, dmg: monster.dmg, range: monster.range, rate: monster.rate, melee: true, speed: monster.speed, flying: variant === "dragon", home: { x, z } };
+    };
+    for (const [campX, campZ, variant] of campSpots) {
+      const camp = { timer: 0, unit: null, respawn: 60 };
+      camp.make = () => { camp.unit = spawn("camp", 2, campX, campZ, monsterProps(variant, campX, campZ)); };
       camp.make(); camps.push(camp);
     }
+    // The Dragon only appears from minute 5, then respawns 5 minutes after each death.
+    const dragonCamp = { timer: 0, unit: null, respawn: DRAGON_RESPAWN, dragon: true };
+    dragonCamp.make = () => {
+      dragonCamp.unit = spawn("camp", 2, 0, 0, monsterProps("dragon", 0, 0));
+      emit("announce", "THE DRAGON HAS AWAKENED AT THE CENTER!", 0xf59e0b);
+      emit("ring", 0, 0, 10, 0xf59e0b, .8); emit("shake", .8); emit("sound", 80, 1, "sawtooth", .3, -30);
+    };
+    camps.push(dragonCamp);
 
     const routes = {};
     for (const lane of [-1, 1]) {
@@ -1407,11 +1695,11 @@ const start = items => {
     function minionStep(unit, dt) {
       if (unit.stun > 0) return;
       const speed = unit.speed * slowFactor(unit);
-      let foe = unit.focus && !unit.focus.dead && open(unit.focus) && dist(unit, unit.focus) - unit.focus.r < MINION_AGGRO + 2 ? unit.focus : null;
+      let foe = unit.focus && !unit.focus.dead && open(unit.focus) && seenBy(unit.team, unit.focus) && dist(unit, unit.focus) - unit.focus.r < MINION_AGGRO + 2 && reachable(unit, unit.focus) ? unit.focus : null;
       unit.scan -= dt;
       if (unit.scan <= 0 || (unit.focus && !foe)) {
         unit.scan = .3;
-        if (!foe || foe.kind !== "minion") foe = nearest(unit, MINION_AGGRO, e => e.kind === "minion") || nearest(unit, MINION_AGGRO, open);
+        if (!foe || foe.kind !== "minion") foe = nearest(unit, MINION_AGGRO, e => e.kind === "minion" && reachable(unit, e)) || nearest(unit, MINION_AGGRO, e => open(e) && reachable(unit, e));
       }
       unit.focus = foe;
       if (foe) {
@@ -1432,15 +1720,22 @@ const start = items => {
     }
 
     function createHeroVisuals(hero) {
+      const lyra = hero.champion === "lyra";
+      const [flameColor, ringColor, orbOdd, orbEven] = lyra ? [0x22d3ee, 0x8b5cf6, 0x67e8f9, 0xc4b5fd] : [0xdc2626, 0x9333ea, 0xf43f5e, 0xa855f7];
       const orbit = pivot(hero.root, 0, 1.9, 0);
       for (let k = 0; k < 3; k++) {
         const band = part(orbit, geo("Torus", 1.55, .07, 6, 32), sharedBasic(0xa855f7, .85, true), 0, 0, 0, false);
         band.rotation.set(Math.PI / 2 + (k - 1) * .65, k * 1.05, 0);
       }
       const aura = pivot(hero.root, 0, 0, 0);
-      const flame = part(aura, geo("Cylinder", 1.15, 1.7, 3.8, 16, 1, true), sharedBasic(0xdc2626, .2, true), 0, 1.9, 0, false);
-      flatRing(aura, 1.8, 2.3, sharedBasic(0x9333ea, .75, true), .25);
-      const orbs = Array.from({ length: 6 }, (_, i) => part(aura, geo("Sphere", .17, 8, 8), sharedBasic(i % 2 ? 0xf43f5e : 0xa855f7, .95, true), 0, 1, 0, false));
+      const flame = part(aura, geo("Cylinder", 1.15, 1.7, 3.8, 16, 1, true), sharedBasic(flameColor, .2, true), 0, 1.9, 0, false);
+      flatRing(aura, 1.8, 2.3, sharedBasic(ringColor, .75, true), .25);
+      const orbs = Array.from({ length: lyra ? 10 : 6 }, (_, i) => part(aura, geo("Sphere", .17, 8, 8), sharedBasic(i % 2 ? orbOdd : orbEven, .95, true), 0, 1, 0, false));
+      const swirl = lyra ? [0, 1].map(i => {
+        const group = pivot(aura, 0, 1 + i * 1.3, 0);
+        part(group, geo("Torus", 1.9 + i * .4, .06, 6, 36), sharedBasic(i ? 0x8b5cf6 : 0x22d3ee, .85, true), 0, 0, 0, false).rotation.x = Math.PI / 2 + (i ? .25 : -.25);
+        return group;
+      }) : [];
       const recall = pivot(hero.root, 0, .3, 0);
       flatRing(recall, 2.1, 2.3, sharedBasic(0x8b5cf6, .35, true), 0);
       const segments = Array.from({ length: 36 }, (_, i) => {
@@ -1451,7 +1746,7 @@ const start = items => {
       const beam = part(recall, geo("Cylinder", 1.6, 1.6, 7, 20, 1, true), sharedBasic(0x8b5cf6, .16, true), 0, 3.5, 0, false);
       const edge = flatRing(hero.root, 1.5, 1.85, sharedBasic(0xff1744, .75, true), .27);
       orbit.visible = aura.visible = recall.visible = edge.visible = false;
-      hero.visuals = { orbit, aura, flame, orbs, recall, segments, beam, edge, ghostTimer: 0, trailTimer: 0, sparkTimer: 0, momentumTimer: 0, clone: null };
+      hero.visuals = { orbit, aura, flame, orbs, swirl, recall, segments, beam, edge, ghostTimer: 0, trailTimer: 0, sparkTimer: 0, momentumTimer: 0, clone: null };
     }
 
     roster.forEach(entry => {
@@ -1463,8 +1758,8 @@ const start = items => {
         dash: null, chargeCooldown: 0, echoCooldown: 0, wantedItem: null, surgeCd: 0, phaseCount: 0, streak: { count: 0, last: -999 }
       });
       hero.b = {
-        as: 0, asM: 0, ms: 0, msM: 0, ult: 0, ultAs: 0, ultMs: 0, ad: 0, edge: 0, edgeRank: 0, charge: 0,
-        momentum: 0, echo: 0, echoX: 0, echoZ: 0, blink: 0, surge: 0, rush: 0
+        as: 0, asM: 0, ms: 0, msM: 0, ult: 0, ultAs: 0, ultMs: 0, ultAp: 0, ultHaste: 1, ad: 0, edge: 0, edgeRank: 0, charge: 0,
+        momentum: 0, echo: 0, echoX: 0, echoZ: 0, blink: 0, surge: 0, rush: 0, dragon: 0
       };
       hero.pad = { t: 0, hp: 0, mp: 0 };
       hero.st.upgrade(entry.human && champion !== "lyra" ? 2 : 0);
@@ -1482,7 +1777,7 @@ const start = items => {
         + (hero.b.blink > 0 ? ECHO_SPEED : 0) + hero.b.momentum * MOMENTUM_SPEED + (hero.b.surge > 0 ? SURGE_SPEED : 0);
       return (hero.st.ms * multiplier + (hero.b.rush > 0 ? RUSH_SPEED : 0)) * slowFactor(hero);
     };
-    const apOf = hero => hero.st.ap + hero.b.momentum * MOMENTUM_AP;
+    const apOf = hero => (hero.st.ap + hero.b.momentum * MOMENTUM_AP + (hero.b.dragon > 0 ? DRAGON_AP : 0)) * (1 + (hero.b.ult > 0 ? hero.b.ultAp : 0));
 
     function boltImpact(bolt, target) {
       const hero = bolt.src;
@@ -1514,7 +1809,7 @@ const start = items => {
         faceToward(hero, tx, tz); emit("swing", hero.id); emit("sound", 180, .3, "square", .15, 300);
       },
       (hero, rank) => {
-        hero.b.ult = 7; hero.b.ultAs = [0, .5, .8, 1.2][rank]; hero.b.ultMs = [0, .4, .5, .6][rank];
+        hero.b.ult = 7; hero.b.ultAs = [0, .5, .8, 1.2][rank]; hero.b.ultMs = [0, .4, .5, .6][rank]; hero.b.ultAp = 0; hero.b.ultHaste = 1;
         emit("ring", hero.x, hero.z, 7, 0xdc2626, .8); emit("shake", .6); emit("sound", 110, .8, "sawtooth", .25, 300);
       }
     ];
@@ -1538,7 +1833,7 @@ const start = items => {
         const aim = aimDirection(hero, tx, tz);
         hero.b.charge = 0; hero.recall = 0; hero.target = null; hero.moveTo = null;
         hero.facing = Math.atan2(aim.x, aim.z);
-        hero.dash = { dx: aim.x, dz: aim.z, left: DASH_DISTANCE, hits: new Set(), damage: 45 + 22 * rank + hero.st.ad * .55, canReset: !recast, cooldown };
+        hero.dash = { dx: aim.x, dz: aim.z, left: DASH_DISTANCE, hits: new Set(), damage: 45 + 22 * rank + KAELEN_LUNGE_AP * apOf(hero), canReset: !recast, cooldown };
         emit("dash", hero.id); emit("streak", hero.x, hero.z, hero.x + aim.x * DASH_DISTANCE, hero.z + aim.z * DASH_DISTANCE, 0xff1744);
         emit("sound", 420, .22, "sawtooth", .15, 520);
       },
@@ -1571,6 +1866,7 @@ const start = items => {
         if (recast) {
           emit("burst", hero.x, 1.5, hero.z, 0xa78bfa, 24, 10);
           hero.x = hero.b.echoX; hero.z = hero.b.echoZ; hero.recall = 0;
+          landOutsideWalls(hero);
           hero.b.echo = 0; hero.b.blink = ECHO_SPEED_TIME;
           emit("burst", hero.x, 1.5, hero.z, 0x7c3aed, 30, 12); emit("ring", hero.x, hero.z, 5, 0xa78bfa, .5);
           emit("shake", .3); emit("sound", 480, .3, "triangle", .16, 500);
@@ -1579,14 +1875,14 @@ const start = items => {
         hero.b.echo = ECHO_TIME; hero.b.echoX = hero.x; hero.b.echoZ = hero.z; hero.echoCooldown = cooldown; hero.st.setCd(2, 0);
         emit("ring", hero.x, hero.z, 3, 0x7c3aed, .5); emit("burst", hero.x, 1.5, hero.z, 0x7c3aed, 16, 8); emit("sound", 300, .3, "sine", .15, -120);
       },
+      // Astral Overdrive: faster 1/2/3 cooldowns, bonus AP, move speed and spell vamp for 7s.
       (hero, rank) => {
-        const damage = 100 + 90 * rank + apOf(hero);
-        for (const enemy of units) {
-          if (!hostile(hero, enemy) || !open(enemy) || dist(hero, enemy) - enemy.r > NOVA_RADIUS) continue;
-          hurt(enemy, damage, hero, false, true);
-          if (!enemy.dead && !isStructure(enemy)) enemy.slow = 2;
-        }
-        emit("nova", hero.x, hero.z, NOVA_RADIUS); emit("shake", .8); emit("sound", 150, .7, "sawtooth", .22, 450);
+        const stats = hero.st;
+        hero.b.ult = OVERDRIVE_TIME; hero.b.ultAs = 0; hero.b.ultMs = OVERDRIVE_MOVE;
+        hero.b.ultAp = OVERDRIVE_AP[rank]; hero.b.ultHaste = OVERDRIVE_HASTE[rank];
+        for (const slot of [0, 1]) stats.setCd(slot, stats.cd(slot) * (1 - OVERDRIVE_REFUND));
+        emit("nova", hero.x, hero.z, NOVA_RADIUS); emit("ring", hero.x, hero.z, 6, 0x22d3ee, .7);
+        emit("shake", .6); emit("sound", 150, .7, "sawtooth", .22, 450);
       }
     ];
     const castTable = { vexar: vexarCasts, kaelen: kaelenCasts, lyra: lyraCasts };
@@ -1598,23 +1894,24 @@ const start = items => {
       if (!rank || (!recast && (stats.cd(slot) > 0 || !stats.useMana(ability.cost)))) return;
       const cooldown = ability.cooldown - (slot < 3 ? rank : rank * 8);
       stats.setCd(slot, cooldown);
+      hero.reveal = REVEAL_TIME;
       castTable[hero.champion][slot](hero, rank, tx, tz, { cooldown, recast });
     }
 
     function dashStep(hero, dt) {
       const dash = hero.dash, travel = Math.min(dash.left, DASH_SPEED * dt), fromX = hero.x, fromZ = hero.z;
-      hero.x += dash.dx * travel; hero.z += dash.dz * travel; keepInArena(hero); dash.left -= travel;
+      hero.x += dash.dx * travel; hero.z += dash.dz * travel; clampArena(hero); dash.left -= travel;
       for (const enemy of units) {
         if (!hostile(hero, enemy) || !open(enemy) || dash.hits.has(enemy)) continue;
         if (segmentDistance(enemy, fromX, fromZ, hero.x, hero.z) > enemy.r + DASH_WIDTH) continue;
         dash.hits.add(enemy);
         emit("slash", fromX, fromZ, enemy.x, enemy.z, 0xff1744);
-        hurt(enemy, dash.damage, hero, false, true);
+        hurt(enemy, dash.damage, hero, false, true, true);
         if (dash.canReset && !isStructure(enemy)) {
           dash.canReset = false; hero.b.charge = DASH_CHARGE_TIME; hero.chargeCooldown = dash.cooldown; hero.st.setCd(2, 0);
         }
       }
-      if (dash.left <= .001) hero.dash = null;
+      if (dash.left <= .001) { hero.dash = null; landOutsideWalls(hero, dash.dx, dash.dz); }
     }
 
     function createZoneMesh(x, z, radius) {
@@ -1675,12 +1972,14 @@ const start = items => {
       emit("ring", hero.x, hero.z, 2.4, 0xc4b5fd, .4);
     }
 
-    const applyLifesteal = (hero, dealt) => { if (!hero.dead && hero.st.lifesteal > 0) hero.st.heal(dealt * hero.st.lifesteal); };
+    const applyLifesteal = (hero, dealt)
+ => { if (!hero.dead && hero.st.lifesteal > 0) hero.st.heal(dealt * hero.st.lifesteal); };
 
     function fireHero(hero, target) {
       const stats = hero.st, empowered = hero.b.edge > 0;
       const crit = empowered || Math.random() < stats.crit;
-      let damage = stats.ad * (hero.b.ad > 0 ? 1.15 : 1);
+      let damage = stats.ad * (hero.b.ad > 0 ? 1.15 : 1) * (hero.b.dragon > 0 ? DRAGON_DAMAGE : 1);
+      hero.reveal = REVEAL_TIME;
       if (empowered) {
         const rank = hero.b.edgeRank;
         damage = damage * (1.85 + .12 * (rank - 1)) + 15 + 12 * rank; hero.b.edge = 0;
@@ -1721,11 +2020,12 @@ const start = items => {
         return;
       }
       if (hero.champion === "lyra") {
+        // Astral Overdrive: pop it when fighting a hero with abilities on cooldown so the faster recharge matters.
+        if (isHero && hero.b.ult <= 0 && gap < 12 && (stats.cd(0) > 1 || stats.cd(1) > 1)) cast(hero, 3);
         if (hero.b.echo > 0 && stats.hp < stats.maxHp * .4) cast(hero, 2);
         else if (hero.b.echo <= 0 && isHero && stats.hp < stats.maxHp * .75 && gap < 9) cast(hero, 2);
         if ((isHero || stats.mana > stats.maxMana * .6) && gap < SKILLSHOT_RANGE - 3) cast(hero, 0, foe.x, foe.z);
         if (gap < SNARE_RADIUS - 1 && (isHero || stats.mana > stats.maxMana * .7)) cast(hero, 1);
-        if (isHero && gap < NOVA_RADIUS - 2) cast(hero, 3);
         return;
       }
       if (isHero || stats.mana > stats.maxMana * .6) cast(hero, 0, foe.x, foe.z);
@@ -1746,7 +2046,8 @@ const start = items => {
         if (stats.hp >= stats.maxHp * .9) hero.retreat = false;
         return;
       }
-      const foe = nearest(hero, 13, e => e.kind === "hero") || nearest(hero, 13, e => (e.kind === "minion" || e.kind === "tower" || e.kind === "core") && open(e));
+      const foe = nearest(hero, 13, e => e.kind === "hero" && reachable(hero, e))
+        || nearest(hero, 13, e => (e.kind === "minion" || e.kind === "tower" || e.kind === "core") && open(e) && reachable(hero, e));
       if (foe) {
         const d = dist(hero, foe);
         if (d - foe.r > hero.range - (hero.melee ? .4 : 1)) moveToward(hero, foe.x, foe.z, moveSpeedOf(hero), dt);
@@ -1780,6 +2081,7 @@ const start = items => {
     }
 
     function controlHero(hero, dt) {
+      if (hero.target && !seenBy(hero.team, hero.target)) hero.target = null;
       let { x: vx, z: vz } = hero.input;
       if (vx || vz) {
         const length = Math.hypot(vx, vz); vx /= length; vz /= length;
@@ -1818,7 +2120,12 @@ const start = items => {
         return;
       }
       stats.tick(dt);
-      for (const key of ["as", "ms", "ult", "ad", "edge", "blink", "surge", "rush"]) hero.b[key] = Math.max(0, hero.b[key] - dt);
+      // Astral Overdrive makes Lyra's abilities 1, 2 and 3 recharge faster on top of the normal tick.
+      if (hero.champion === "lyra" && hero.b.ult > 0) {
+        for (let slot = 0; slot < 3; slot++) stats.setCd(slot, Math.max(0, stats.cd(slot) - dt * (hero.b.ultHaste - 1)));
+      }
+      if (hero.b.dragon > 0) { stats.heal(stats.maxHp * .012 * dt); stats.gainMana(stats.maxMana * .02 * dt); }
+      for (const key of ["as", "ms", "ult", "ad", "edge", "blink", "surge", "rush", "dragon"]) hero.b[key] = Math.max(0, hero.b[key] - dt);
       hero.surgeCd = Math.max(0, hero.surgeCd - dt);
       if (hero.b.charge > 0) {
         if (hero.b.charge <= dt) endDashCharge(hero); else hero.b.charge -= dt;
@@ -1850,7 +2157,7 @@ const start = items => {
       }
       if (command.name === "target") {
         const target = unitById.get(command.id);
-        if (target && hostile(hero, target) && open(target)) { hero.target = target; hero.moveTo = null; hero.recall = 0; }
+        if (target && hostile(hero, target) && open(target) && seenBy(hero.team, target)) { hero.target = target; hero.moveTo = null; hero.recall = 0; }
       }
       if (command.name === "recall" && !onPad(hero) && hero.recall <= 0 && !hero.dash && hero.stun <= 0) {
         hero.recall = RECALL_TIME; hero.target = null; hero.moveTo = null;
@@ -1873,7 +2180,7 @@ const start = items => {
     const pick = () => {
       const point = groundAt(); let best = null, bestDistance = 1e9;
       for (const unit of units) {
-        if (!hostile(player, unit)) continue;
+        if (!hostile(player, unit) || unit.fogHidden) continue;
         const d = Math.hypot(unit.x - point.x, unit.z - point.z) - unit.r;
         if (d < 2.5 && d < bestDistance) { bestDistance = d; best = unit; }
       }
@@ -1910,6 +2217,7 @@ const start = items => {
 
     addEventListener("keydown", e => {
       const key = e.key.toLowerCase(); keys[key] = true;
+      if (key === "tab") { e.preventDefault(); showScoreboard(); return; }
       if (key === "escape") { aiming = null; closeShop(); }
       const slot = [binds.s1, binds.s2, binds.s3, binds.s4].indexOf(key);
       if (slot >= 0) {
@@ -1926,10 +2234,11 @@ const start = items => {
     });
     addEventListener("keyup", e => {
       const key = e.key.toLowerCase(); keys[key] = false;
+      if (key === "tab") { e.preventDefault(); hideScoreboard(); }
       if (key === " ") spaceTargetId = 0;
       if (aiming && aiming.key === key) { const { slot } = aiming; aiming = null; castAtCursor(slot); }
     });
-    addEventListener("blur", () => { Object.keys(keys).forEach(key => { keys[key] = false; }); aiming = null; spaceTargetId = 0; });
+    addEventListener("blur", () => { Object.keys(keys).forEach(key => { keys[key] = false; }); aiming = null; spaceTargetId = 0; hideScoreboard(); });
     addEventListener("mousemove", e => { mouse.x = e.clientX; mouse.y = e.clientY; });
 
     const blockContextMenu = e => { e.preventDefault(); e.stopPropagation(); };
@@ -1958,15 +2267,16 @@ const start = items => {
       <div id=a-abilities>${abilityMarkup}</div><div id=a-items class=p>${"<div class=a-item></div>".repeat(MAX_ITEMS)}<button id=a-shopbtn>SHOP [${binds.recall.toUpperCase()}]</button></div></div>
       <canvas id=a-mm width=200 height=120></canvas>
       <div id=a-shop class=p><div class=a-shophead><b>SHOP</b><span>fountain only, ${binds.recall.toUpperCase()} or Esc closes</span><button id=a-shopx>×</button></div><div id=a-shopbody></div></div>
+      <div id=a-tab></div>
       <div id=a-tip class=p></div>`;
     const barCanvas = document.createElement("canvas");
     barCanvas.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
     hud.insertBefore(barCanvas, hud.firstChild);
     const barCtx = barCanvas.getContext("2d"), barVector = new THREE.Vector3();
     const $h = selector => hud.querySelector(selector);
-    const shopEl = $h("#a-shop"), shopBody = $h("#a-shopbody"), minimap = $h("#a-mm"), miniCtx = minimap.getContext("2d"), tooltip = $h("#a-tip"), bannerEl = $h("#a-announce");
+    const shopEl = $h("#a-shop"), shopBody = $h("#a-shopbody"), minimap = $h("#a-mm"), miniCtx = minimap.getContext("2d"), tooltip = $h("#a-tip"), bannerEl = $h("#a-announce"), scoreEl = $h("#a-tab");
     const abilitySlots = [...hud.querySelectorAll(".a-slot")], itemSlots = [...hud.querySelectorAll(".a-item")];
-    let shopButtons = [];
+    let shopButtons = [], scoreVisible = false, scoreSignature = "";
     const openShop = () => { if (!player.dead && onPad(player)) shopEl.style.display = "block"; };
     const closeShop = () => { shopEl.style.display = "none"; };
     $h("#a-shopx").onclick = e => { e.currentTarget.blur(); closeShop(); };
@@ -1976,6 +2286,29 @@ const start = items => {
       if (onPad(player)) { if (shopEl.style.display === "block") closeShop(); else openShop(); }
       else floatText(player.x, player.z, "Shop only at the fountain", "#fbbf24", 4, true);
     };
+
+    // Hold-Tab scoreboard: Blue and Red teams with portraits, level, K / D, CS and all six item slots.
+    const showScoreboard = () => { scoreVisible = true; scoreSignature = ""; scoreEl.style.display = "block"; };
+    const hideScoreboard = () => { scoreVisible = false; scoreEl.style.display = "none"; };
+    const itemTitle = id => {
+      const item = ITEMS[id];
+      return item ? `${item.name}\n${describeItem(item).join("\n")}`.replace(/"/g, "&quot;") : "";
+    };
+    const scoreRow = hero => {
+      const stats = hero.st, owned = stats.items;
+      const slots = Array.from({ length: MAX_ITEMS }, (_, i) => owned[i] && ITEMS[owned[i]]
+        ? `<img src="${itemIconUri(owned[i])}" title="${itemTitle(owned[i])}" alt="" draggable="false">`
+        : `<span class=a-empty></span>`).join("");
+      return `<div class="a-row${hero === player ? " me" : ""}${hero.dead ? " dead" : ""}"><div class=a-sport>${PORTRAITS[hero.champion]}</div><div><b>${CHAMPIONS[hero.champion].name}</b>${hero === player ? " (you)" : ""}</div><div>Lv ${stats.level}</div><div>${hero.kills} / ${hero.deaths}</div><div>${hero.cs} CS</div><div class=a-sitems>${slots}</div></div>`;
+    };
+    function updateScoreboard() {
+      const signature = heroes.map(hero => `${hero.champion},${hero.st.level},${hero.kills},${hero.deaths},${hero.cs},${hero.dead ? 1 : 0},${hero.st.items.join("+")}`).join("|");
+      if (signature === scoreSignature) return;
+      scoreSignature = signature;
+      const header = `<div class="a-row head"><span></span><span>HERO</span><span>LV</span><span>K / D</span><span>CS</span><span>ITEMS</span></div>`;
+      const column = (team, title, cls) => `<div class="a-team ${cls}"><h3>${title}</h3>${header}${heroes.filter(hero => hero.team === team).map(scoreRow).join("")}</div>`;
+      scoreEl.innerHTML = `<div class=a-tabcols>${column(0, "BLUE TEAM", "blue")}${column(1, "RED TEAM", "red")}</div>`;
+    }
 
     const attachTooltip = (element, content) => {
       element.addEventListener("mouseenter", () => {
@@ -2044,7 +2377,7 @@ const start = items => {
         if (!(max > 0) || !(hp > 0)) continue;
         barVector.set(unit.x, unit.h + .8, unit.z).project(camera);
         if (barVector.z >= 1 || barVector.z < -1 || Math.abs(barVector.x) > 1.15 || Math.abs(barVector.y) > 1.15) continue;
-        const barWidth = (widths[unit.kind] || 44) * scale, barHeight = (unit.kind === "hero" ? 9 : 6) * scale;
+        const barWidth = (unit.variant === "dragon" ? 160 : widths[unit.kind] || 44) * scale, barHeight = (unit.kind === "hero" ? 9 : 6) * scale;
         const x = (barVector.x * .5 + .5) * w - barWidth / 2, y = (-barVector.y * .5 + .5) * h;
         const fill = unit === player ? "#22d3ee" : unit.team === player.team ? "#22c55e" : unit.team === 2 ? "#facc15" : "#dc143c";
         barCtx.fillStyle = "#05060a"; barCtx.fillRect(x - 1.5, y - 1.5, barWidth + 3, barHeight + 3);
@@ -2072,6 +2405,10 @@ const start = items => {
           barCtx.fillStyle = "#fef08a"; barCtx.fillText("STUNNED", x + barWidth / 2, sy - 7 * scale);
           topY = sy - 14 * scale;
         }
+        if (unit === player && unit.stealth) {
+          barCtx.fillStyle = "#c4b5fd"; barCtx.fillText("STEALTHED", x + barWidth / 2, topY - 4 * scale);
+          topY -= 14 * scale;
+        }
 
         if (unit.kind !== "hero") continue;
         const manaHeight = 4 * scale, manaY = y + barHeight + 3, mana = clamp(unit.st.mana / unit.st.maxMana, 0, 1);
@@ -2091,6 +2428,8 @@ const start = items => {
       }
     }
 
+    const miniFog = document.createElement("canvas"); miniFog.width = 200; miniFog.height = 120;
+    const miniFogCtx = miniFog.getContext("2d");
     function drawMinimap() {
       minimap.style.transform = `scale(${cfg.mini})`;
       const mapX = x => (x + 185) / 370 * 200, mapZ = z => (z + 98) / 196 * 120;
@@ -2103,10 +2442,28 @@ const start = items => {
         for (let x = -CORE_X; x <= CORE_X; x += 15) miniCtx[x === -CORE_X ? "moveTo" : "lineTo"](mapX(x), mapZ(lane * laneZ(x)));
         miniCtx.stroke();
       }
+      miniCtx.strokeStyle = "#f59e0b88"; miniCtx.lineWidth = 1; miniCtx.beginPath(); miniCtx.arc(mapX(0), mapZ(0), 6, 0, 6.29); miniCtx.stroke();
+
+      // Fog of War shroud: dark overlay with soft holes around allied vision sources.
+      miniFogCtx.globalCompositeOperation = "source-over"; miniFogCtx.clearRect(0, 0, 200, 120);
+      miniFogCtx.fillStyle = "rgba(3,4,10,.68)"; miniFogCtx.fillRect(0, 0, 200, 120);
+      miniFogCtx.globalCompositeOperation = "destination-out";
       for (const unit of units) {
-        if (unit.dead) continue;
-        miniCtx.fillStyle = hex(colorOf(unit.team));
-        const size = unit.kind === "core" ? 7 : unit.kind === "tower" ? 5 : unit.kind === "hero" ? 6 : unit.kind === "camp" ? 4 : 2.5;
+        const range = VISION_RANGE[unit.kind];
+        if (!range || unit.team !== player.team || unit.dead) continue;
+        const radius = range * 200 / 370;
+        miniFogCtx.save(); miniFogCtx.translate(mapX(unit.x), mapZ(unit.z)); miniFogCtx.scale(1, (120 / 196) / (200 / 370));
+        const gradient = miniFogCtx.createRadialGradient(0, 0, radius * .5, 0, 0, radius);
+        gradient.addColorStop(0, "rgba(0,0,0,1)"); gradient.addColorStop(1, "rgba(0,0,0,0)");
+        miniFogCtx.fillStyle = gradient; miniFogCtx.beginPath(); miniFogCtx.arc(0, 0, radius, 0, 6.29); miniFogCtx.fill();
+        miniFogCtx.restore();
+      }
+      miniCtx.drawImage(miniFog, 0, 0);
+
+      for (const unit of units) {
+        if (unit.dead || unit.fogHidden) continue;
+        miniCtx.fillStyle = unit.variant === "dragon" ? "#f59e0b" : hex(colorOf(unit.team));
+        const size = unit.variant === "dragon" ? 8 : unit.kind === "core" ? 7 : unit.kind === "tower" ? 5 : unit.kind === "hero" ? 6 : unit.kind === "camp" ? 4 : 2.5;
         miniCtx.fillRect(mapX(unit.x) - size / 2, mapZ(unit.z) - size / 2, size, size);
       }
       miniCtx.strokeStyle = "#fff"; miniCtx.lineWidth = 1; miniCtx.strokeRect(mapX(player.x) - 4, mapZ(player.z) - 4, 8, 8);
@@ -2121,7 +2478,9 @@ const start = items => {
       $h("#kda").textContent = `K ${player.kills}  D ${player.deaths}  CS ${player.cs}`;
       $h("#gold").textContent = `Gold ${Math.floor(stats.gold)}`;
       const minutes = String(Math.floor(time / 60)).padStart(2, "0"), seconds = String(Math.floor(time % 60)).padStart(2, "0");
-      $h("#a-top").textContent = `${minutes}:${seconds}` + (locked ? "   TAMPER LOCK" : "") + (player.dead ? `   Respawn ${Math.ceil(Math.max(0, player.respawn))}s` : "");
+      const dragonAlive = units.some(unit => unit.variant === "dragon" && !unit.dead), eta = Math.ceil(dragonIn);
+      const dragonText = dragonAlive ? "DRAGON ALIVE" : `DRAGON ${Math.floor(eta / 60)}:${String(eta % 60).padStart(2, "0")}`;
+      $h("#a-top").textContent = `${minutes}:${seconds}   ${dragonText}` + (player.stealth ? "   STEALTHED" : "") + (locked ? "   TAMPER LOCK" : "") + (player.dead ? `   Respawn ${Math.ceil(Math.max(0, player.respawn))}s` : "");
 
       abilitySlots.forEach((slotEl, i) => {
         const box = slotEl.querySelector(".a-ab"), rank = stats.rank(i), maxRank = i === 3 ? 3 : 6, cooldown = stats.cd(i);
@@ -2132,11 +2491,14 @@ const start = items => {
         slotEl.querySelector(".plus").style.display = (i < 3 ? stats.sp > 0 && rank < 6 : stats.up > 0 && rank < 3) ? "block" : "none";
         const badge = box.querySelector(".badge");
         const recast = i === 2 ? recastTime(player) : 0;
-        const armed = (i === 1 && player.champion === "kaelen" && player.b.edge > 0) || recast > 0;
+        const overdrive = i === 3 && player.champion === "lyra" ? player.b.ult : 0;
+        const armed = (i === 1 && player.champion === "kaelen" && player.b.edge > 0) || recast > 0 || overdrive > 0;
         box.classList.toggle("armed", armed);
         if (recast > 0) {
           badge.style.display = "block";
           badge.textContent = player.champion === "kaelen" ? `2x ${recast.toFixed(1)}s` : `${recast.toFixed(1)}s`;
+        } else if (overdrive > 0) {
+          badge.style.display = "block"; badge.textContent = `${overdrive.toFixed(1)}s`;
         } else if (i === 0 && player.champion === "lyra" && player.b.momentum > 0) {
           badge.style.display = "block"; badge.textContent = `x${player.b.momentum}`;
         } else badge.style.display = "none";
@@ -2165,6 +2527,7 @@ const start = items => {
         if (priceEl.dataset.v !== label) { priceEl.dataset.v = label; priceEl.textContent = label; }
       });
       if (!atPad) closeShop();
+      if (scoreVisible) updateScoreboard();
     }
 
     function showOverlay(title) {
@@ -2182,15 +2545,21 @@ const start = items => {
     function step(dt) {
       time += dt; waveTimer -= dt;
       if (waveTimer <= 0) { waveTimer += WAVE_GAP; spawnWave(); }
-      camps.forEach(camp => { if (camp.unit.dead) { camp.timer -= dt; if (camp.timer <= 0) camp.make(); } });
+      camps.forEach(camp => {
+        if (!camp.unit) { if (camp.dragon && time >= DRAGON_SPAWN) camp.make(); return; }
+        if (camp.unit.dead) { camp.timer -= dt; if (camp.timer <= 0) camp.make(); }
+      });
+      dragonIn = !dragonCamp.unit ? Math.max(0, DRAGON_SPAWN - time) : dragonCamp.unit.dead ? Math.max(0, dragonCamp.timer) : 0;
       if (!locked && !heroes.every(hero => hero.st.valid())) { locked = true; emit("tamper"); }
       if (!player.isBot) player.input = readMovement();
       if (keys[" "] && spaceTargetId) lockHovered();
+      updateStealth(); computeVision(0); computeVision(1);
 
       for (const unit of units) {
         if (over) break;
         if (unit.dead && unit.kind !== "hero") continue;
         unit.cd -= dt; unit.slow = Math.max(0, unit.slow - dt); unit.knifeSlow = Math.max(0, unit.knifeSlow - dt); unit.stun = Math.max(0, unit.stun - dt);
+        unit.reveal = Math.max(0, unit.reveal - dt);
         let bestMark = 0;
         for (const id in unit.marks) {
           unit.marks[id] -= dt;
@@ -2213,13 +2582,21 @@ const start = items => {
           if (foe && unit.cd <= 0) attack(unit, foe);
         } else if (unit.kind === "camp") {
           if (unit.stun > 0) continue;
-          const target = unit.aggro && !unit.aggro.dead && dist(unit.home, unit.aggro) < 18 ? unit.aggro : null;
+          const leash = unit.variant === "dragon" ? 22 : 18;
+          const target = unit.aggro && !unit.aggro.dead && dist(unit.home, unit.aggro) < leash ? unit.aggro : null;
           if (target) {
-            if (dist(unit, target) > unit.range) moveToward(unit, target.x, target.z, unit.speed, dt);
-            else if (unit.cd <= 0) attack(unit, target);
+            if (dist(unit, target) > unit.range) {
+              const beforeX = unit.x, beforeZ = unit.z;
+              moveToward(unit, target.x, target.z, unit.speed, dt);
+              unit.stuck = Math.hypot(unit.x - beforeX, unit.z - beforeZ) < unit.speed * dt * .25 ? unit.stuck + dt : 0;
+              if (unit.stuck > 1.2) { unit.aggro = null; unit.stuck = 0; }
+            } else if (unit.cd <= 0) {
+              attack(unit, target);
+              if (unit.variant === "dragon" && ++unit.swings % 3 === 0) dragonSlam(unit);
+            }
           } else {
             unit.aggro = null; moveToward(unit, unit.home.x, unit.home.z, unit.speed, dt);
-            unit.hp = Math.min(unit.maxHp, unit.hp + 40 * dt);
+            unit.hp = Math.min(unit.maxHp, unit.hp + (unit.variant === "dragon" ? 90 : 40) * dt);
           }
         } else if (unit.kind === "hero") heroStep(unit, dt);
       }
@@ -2276,7 +2653,7 @@ const start = items => {
           zone.tick = .25;
           for (const e of units) {
             if (hostile(zone.src, e) && open(e) && Math.hypot(e.x - zone.x, e.z - zone.z) < zone.r + e.r * .5) {
-              hurt(e, 8 + 7 * zone.rank + zone.src.st.ad * .12, zone.src, false, true); e.slow = .4;
+              hurt(e, 10 + 8 * zone.rank + VEXAR_RIFT_AP * apOf(zone.src), zone.src, false, true, true); e.slow = .4;
             }
           }
         }
@@ -2287,470 +2664,579 @@ const start = items => {
       }
       units = units.filter(unit => !unit.dead || unit.kind === "hero");
     }
+    const roundTo = (value, places = 1) => { const scale = 10 ** places; return Math.round(value * scale) / scale; };
+    const shotKind = shot => shot.kind || (shot.orb ? "orb" : shot.bolt ? "bolt" : shot.knife ? "knife" : shot.lance ? "lance" : "homing");
+    const SHOT_SHAPE = { homing: 0, orb: 0, knife: 1, bolt: 2, lance: 3 };
+    const SHOT_HEIGHT = { homing: 1.9, orb: 1.7, knife: 1.7, bolt: 1.8, lance: 1.8 };
+    const clientShots = new Map();
+    let animTime = 0, firstSnapshot = true;
 
-    const round = value => Math.round(value * 100) / 100;
-    const shotShape = p => (p.knife ? 1 : p.bolt ? 2 : p.lance ? 3 : 0);
-    function broadcast() {
-      const snapshot = {
-        type: "snapshot", time: round(time), locked, winner: winnerTeam,
-        units: units.map(u => [u.id, u.kind, u.team, round(u.x), round(u.z), round(u.facing), Math.round(hpOf(u) * 10) / 10, maxOf(u), u.ranged ? 1 : 0, u.aimId, round(u.stun), round(u.markTime), open(u) ? 1 : 0]),
-        heroes: heroes.map(h => ({
-          stats: h.st.snapshot(), dead: !!h.dead, respawn: round(h.respawn), kills: h.kills, deaths: h.deaths, cs: h.cs,
-          recall: round(h.recall), targetId: h.targetId, buffs: { ...h.b }
-        })),
-        shots: projectiles.map(p => [p.id, round(p.x), round(p.y), round(p.z), p.color, p.size, shotShape(p), round(p.angle || 0)]),
-        zones: zones.map(z => [z.id, z.kind || 0, round(z.x), round(z.z), z.r]),
-        events: eventQueue
+    const packUnit = unit => ({
+      id: unit.id, kind: unit.kind, team: unit.team, x: roundTo(unit.x), z: roundTo(unit.z), facing: roundTo(unit.facing, 2),
+      hp: Math.round(unit.hp), maxHp: unit.maxHp, variant: unit.variant, ranged: !!unit.ranged, stealth: !!unit.stealth,
+      stun: roundTo(unit.stun, 2), slow: roundTo(unit.slow, 2), knifeSlow: roundTo(unit.knifeSlow, 2), markTime: roundTo(unit.markTime, 2),
+      aimId: unit.aimId || 0, cd: unit.kind === "tower" ? roundTo(unit.cd, 2) : 0
+    });
+    const packHero = (hero, withItems) => {
+      const stats = hero.st.snapshot();
+      if (!withItems) delete stats.items;
+      return {
+        x: roundTo(hero.x), z: roundTo(hero.z), facing: roundTo(hero.facing, 2), dead: !!hero.dead, kills: hero.kills, deaths: hero.deaths, cs: hero.cs,
+        recall: roundTo(hero.recall, 2), respawn: roundTo(hero.respawn, 1), stun: roundTo(hero.stun, 2), slow: roundTo(hero.slow, 2),
+        knifeSlow: roundTo(hero.knifeSlow, 2), markTime: roundTo(hero.markTime, 2), stealth: !!hero.stealth, targetId: hero.targetId || 0,
+        dashing: !!hero.dash, buffs: { ...hero.b }, stats
       };
-      if (snapshotCount++ % 40 === 0) snapshot.items = ITEMS;
-      eventQueue = [];
-      net.guests.forEach(conn => { if (conn.open) conn.send(snapshot); });
+    };
+    const packShot = shot => {
+      const kind = shotKind(shot), directional = shot.dx !== undefined;
+      return {
+        id: shot.id, kind, x: roundTo(shot.x), z: roundTo(shot.z), dx: shot.dx || 0, dz: shot.dz || 0, speed: directional ? shot.speed : 0,
+        color: shot.color, size: shot.size, angle: shot.angle || 0, srcId: shot.src ? shot.src.id : 0
+      };
+    };
+    const packZone = zone => ({ id: zone.id, kind: zone.kind, x: roundTo(zone.x), z: roundTo(zone.z), r: zone.r, t: roundTo(zone.t, 2) });
+
+    function broadcast() {
+      if (!net.guests.some(conn => conn.open)) { eventQueue.length = 0; return; }
+      snapshotCount++;
+      const withItems = snapshotCount % 40 === 1;
+      const base = {
+        type: "snapshot", time: roundTo(time, 2), wave, dragonIn: roundTo(dragonIn, 1), locked, over, winner: winnerTeam,
+        units: units.filter(unit => unit.kind !== "hero" && !unit.dead).map(packUnit),
+        shots: projectiles.map(packShot), zones: zones.map(packZone), events: eventQueue.splice(0).slice(-200)
+      };
+      net.guests.forEach((conn, index) => {
+        if (!conn.open) return;
+        const seat = index + 1, team = heroes[seat].team;
+        try {
+          conn.send({
+            ...base,
+            heroes: heroes.map((hero, i) => packHero(hero, withItems || i === seat)),
+            hidden: units.filter(unit => !unit.dead && !seenBy(team, unit)).map(unit => unit.id)
+          });
+        } catch (error) { /* connection closing */ }
+      });
     }
 
     function applySnapshot(data) {
-      if (data.items && adoptItems(data.items)) rebuildShop();
-      time = data.time; locked = data.locked;
-      const seen = new Set();
-      for (const [id, kind, team, x, z, facing, hp, maxHp, ranged, aimId, stun, markTime, isOpen] of data.units) {
-        seen.add(id);
-        const unit = unitById.get(id) || spawn(kind, team, x, z, { ranged: !!ranged, r: kind === "camp" ? 1.6 : .8 }, id);
-        unit.netX = x; unit.netZ = z; unit.facing = facing; unit.aimId = aimId;
-        unit.stun = stun || 0; unit.markTime = markTime || 0; unit.netOpen = isOpen !== 0;
-        if (!unit.st) { unit.hp = hp; unit.maxHp = maxHp; }
+      time = data.time; wave = data.wave; dragonIn = data.dragonIn; locked = !!data.locked;
+      const hidden = new Set(data.hidden), alive = new Set();
+      for (const info of data.units) {
+        alive.add(info.id);
+        let unit = unitById.get(info.id);
+        if (!unit) {
+          if (info.kind === "tower" || info.kind === "core") continue;
+          const props = info.kind === "camp" ? monsterProps(info.variant, info.x, info.z)
+            : { hp: info.maxHp, dmg: 0, range: 0, melee: !info.ranged, ranged: info.ranged, r: .8 };
+          unit = spawn(info.kind, info.team, info.x, info.z, props, info.id);
+        }
+        unit.netX = info.x; unit.netZ = info.z; unit.facing = info.facing;
+        unit.hp = info.hp; unit.maxHp = info.maxHp; unit.stealth = info.stealth;
+        unit.stun = info.stun; unit.slow = info.slow; unit.knifeSlow = info.knifeSlow; unit.markTime = info.markTime;
+        unit.aimId = info.aimId; unit.fogHidden = hidden.has(info.id);
+        if (info.kind === "tower") unit.cd = info.cd;
       }
-      units = units.filter(unit => {
-        if (seen.has(unit.id)) return true;
-        unit.dead = true; removeUnit(unit); return false;
-      });
-      data.heroes.forEach((info, i) => {
-        const hero = heroes[i];
-        hero.st.update(info.stats);
-        Object.assign(hero, { dead: info.dead, respawn: info.respawn, kills: info.kills, deaths: info.deaths, cs: info.cs, recall: info.recall, targetId: info.targetId });
-        Object.assign(hero.b, info.buffs);
-        hero.root.visible = !info.dead;
-      });
       for (const unit of units) {
-        if (Math.hypot(unit.netX - unit.x, unit.netZ - unit.z) > 12) { unit.x = unit.prevX = unit.netX; unit.z = unit.prevZ = unit.netZ; }
+        if (unit.kind === "hero" || unit.dead || alive.has(unit.id)) continue;
+        unit.dead = true; removeUnit(unit);
       }
-      const sync = (list, rows, create) => {
-        const ids = new Set(rows.map(row => row[0]));
-        for (let i = list.length - 1; i >= 0; i--) if (!ids.has(list[i].id)) { scene.remove(list[i].mesh); list.splice(i, 1); }
-        rows.forEach(row => { if (!list.some(item => item.id === row[0])) list.push(create(row)); });
-      };
-      sync(projectiles, data.shots, ([id, x, y, z, color, size, shape, angle]) => {
-        const mesh = createShotMesh(color, size, shape, angle); mesh.position.set(x, y, z);
-        return { id, x, y, z, netX: x, netZ: z, color, size, shape, angle, mesh };
+      units = units.filter(unit => !unit.dead || unit.kind === "hero");
+
+      data.heroes.forEach((info, index) => {
+        const hero = heroes[index];
+        if (!hero) return;
+        hero.netX = info.x; hero.netZ = info.z; hero.facing = info.facing;
+        if (firstSnapshot) { hero.x = info.x; hero.z = info.z; }
+        Object.assign(hero, {
+          dead: info.dead, kills: info.kills, deaths: info.deaths, cs: info.cs, recall: info.recall, respawn: info.respawn, stun: info.stun,
+          slow: info.slow, knifeSlow: info.knifeSlow, markTime: info.markTime, stealth: info.stealth, targetId: info.targetId, dashing: info.dashing,
+          fogHidden: hidden.has(hero.id)
+        });
+        Object.assign(hero.b, info.buffs);
+        hero.st.update({ ...info.stats, items: info.stats.items || hero.st.items });
       });
-      const shotRows = new Map(data.shots.map(row => [row[0], row]));
-      projectiles.forEach(p => { const row = shotRows.get(p.id); p.netX = row[1]; p.netZ = row[3]; });
-      sync(zones, data.zones, ([id, kind, x, z, r]) => ({
-        id, kind, x, z, r, ...(kind === 1 ? createSnareMesh(x, z, r) : createZoneMesh(x, z, r))
-      }));
-      data.events.forEach(([name, ...args]) => { if (!document.hidden && Object.prototype.hasOwnProperty.call(effects, name)) effects[name](...args); });
-      if (data.winner !== null) finish(data.winner);
+      firstSnapshot = false;
+
+      const seenShots = new Set();
+      for (const info of data.shots) {
+        seenShots.add(info.id);
+        let shot = clientShots.get(info.id);
+        if (!shot) {
+          const mesh = createShotMesh(info.color, info.size, SHOT_SHAPE[info.kind], info.angle);
+          shot = { id: info.id, kind: info.kind, mesh, x: info.x, z: info.z, color: info.color, srcId: info.srcId };
+          clientShots.set(info.id, shot); projectiles.push(shot);
+        }
+        shot.netX = info.x; shot.netZ = info.z; shot.dx = info.dx; shot.dz = info.dz; shot.speed = info.speed;
+        if (info.speed) { shot.x = info.x; shot.z = info.z; }
+      }
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        if (seenShots.has(projectiles[i].id)) continue;
+        scene.remove(projectiles[i].mesh); clientShots.delete(projectiles[i].id); projectiles.splice(i, 1);
+      }
+
+      const seenZones = new Set();
+      for (const info of data.zones) {
+        seenZones.add(info.id);
+        let zone = zones.find(other => other.id === info.id);
+        if (!zone) {
+          zone = { id: info.id, kind: info.kind, x: info.x, z: info.z, r: info.r, t: info.t, ...(info.kind ? createSnareMesh(info.x, info.z, info.r) : createZoneMesh(info.x, info.z, info.r)) };
+          zones.push(zone);
+        }
+        zone.t = info.t;
+      }
+      for (let i = zones.length - 1; i >= 0; i--) {
+        if (seenZones.has(zones[i].id)) continue;
+        scene.remove(zones[i].mesh); zones.splice(i, 1);
+      }
+
+      if (!document.hidden) {
+        for (const [name, ...args] of data.events) if (effects[name]) effects[name](...args);
+      }
+      if (data.over && !over) finish(data.winner);
     }
 
     function interpolate(dt) {
-      const blend = Math.min(1, dt * 18);
-      for (const item of [...units, ...projectiles]) {
-        item.x += (item.netX - item.x) * blend; item.z += (item.netZ - item.z) * blend;
+      const blend = Math.min(1, dt * 14);
+      for (const unit of units) {
+        if (unit.dead && unit.kind !== "hero") continue;
+        if (Math.hypot(unit.netX - unit.x, unit.netZ - unit.z) > 10) { unit.x = unit.netX; unit.z = unit.netZ; }
+        else { unit.x += (unit.netX - unit.x) * blend; unit.z += (unit.netZ - unit.z) * blend; }
+      }
+      for (const shot of projectiles) {
+        if (shot.speed) { shot.x += shot.dx * shot.speed * dt; shot.z += shot.dz * shot.speed * dt; }
+        else { shot.x += (shot.netX - shot.x) * Math.min(1, dt * 20); shot.z += (shot.netZ - shot.z) * Math.min(1, dt * 20); }
       }
     }
 
     if (isHost) {
-      const seats = new Map(net.guests.map((conn, i) => [conn, heroes[i + 1]]));
       net.onData = (data, conn) => {
-        const hero = seats.get(conn);
-        if (!hero || hero.isBot || !data) return;
-        if (data.type === "input") hero.input = { x: clamp(Number(data.x) || 0, -1, 1), z: clamp(Number(data.z) || 0, -1, 1) };
-        if (data.type === "command") handleCommand(hero, data);
+        const hero = heroes[net.guests.indexOf(conn) + 1];
+        if (!hero || !data) return;
+        if (data.type === "input" && Number.isFinite(data.x) && Number.isFinite(data.z)) {
+          hero.input = { x: clamp(data.x, -1, 1), z: clamp(data.z, -1, 1) };
+        } else if (data.type === "command" && typeof data.name === "string") {
+          handleCommand(hero, { name: data.name, slot: data.slot, x: data.x, z: data.z, id: data.id, item: data.item });
+        }
       };
       net.onClose = conn => {
-        const hero = seats.get(conn);
+        const hero = heroes[net.guests.indexOf(conn) + 1];
         if (!hero) return;
-        hero.isBot = true; hero.input = { x: 0, z: 0 }; hero.target = null; hero.moveTo = null; hero.recall = 0; hero.targetId = 0;
-        if (!hero.lane) hero.lane = 1;
-        net.guests = net.guests.filter(other => other !== conn);
+        hero.isBot = true; hero.input = { x: 0, z: 0 }; hero.wantedItem = null;
       };
-      seats.forEach((hero, conn) => { if (!conn.open) net.onClose(conn); });
     } else if (isClient) {
       net.onData = data => { if (data && data.type === "snapshot") applySnapshot(data); };
-      net.onClose = () => { if (!over) { over = true; showOverlay("HOST DISCONNECTED"); } };
+      net.onClose = () => {
+        if (over) return;
+        over = true; showOverlay("HOST DISCONNECTED");
+      };
     }
 
-    let clock = 0;
+    // Animation
+    function animateStructure(unit, dt) {
+      const { rig } = unit;
+      rig.crystal.rotation.y += dt * 1.6;
+      rig.crystal.position.y = (unit.kind === "core" ? 6.6 : 7.7) + Math.sin(animTime * 2 + unit.id) * .25;
+      if (unit.kind === "core") {
+        rig.rings[0].rotation.y += dt * .8; rig.rings[0].rotation.x += dt * .5;
+        rig.rings[1].rotation.y -= dt * 1.1; rig.rings[1].rotation.z += dt * .6;
+        rig.shards.rotation.y += dt * .5;
+        return;
+      }
+      rig.halo.rotation.y += dt * 1.5;
+      const target = unit.aimId ? unitById.get(unit.aimId) : null;
+      const beamOn = !!target && !target.dead && !target.fogHidden && unit.cd > 1 / unit.rate - .2;
+      unit.line.visible = beamOn;
+      if (beamOn) {
+        const position = unit.line.geometry.attributes.position;
+        position.setXYZ(0, unit.x, 7.7, unit.z); position.setXYZ(1, target.x, 1.8, target.z);
+        position.needsUpdate = true;
+      }
+    }
+
+    function animateMonster(unit, dt, walkPhase, swingAmp) {
+      const { rig } = unit, dragon = unit.variant === "dragon", stalker = unit.variant === "stalker";
+      const lunge = unit.kick > 0 ? Math.sin((1 - unit.kick / .3) * Math.PI) : 0;
+      const strideScale = dragon ? .5 : stalker ? 1.1 : .75;
+      rig.legs.forEach((leg, index) => { leg.rotation.x = walkPhase * strideScale * (index === 0 || index === 3 ? 1 : -1); });
+      rig.hips.position.y = rig.baseY + Math.abs(Math.sin(unit.stride)) * swingAmp * .2 + (dragon ? .35 + Math.sin(animTime * 2.2 + unit.id) * .25 : 0);
+      rig.hips.rotation.z = unit.stun > 0 ? Math.sin(animTime * 28) * .08 : Math.sin(unit.stride) * swingAmp * .05;
+      rig.head.position.z = rig.headZ + lunge * (dragon ? 1.6 : .9);
+      rig.head.rotation.x = lunge * .5;
+      if (!dragon) return;
+      const flap = Math.sin(animTime * (4 + swingAmp * 3)) * .55 + .15;
+      rig.wings[0].rotation.z = -flap; rig.wings[1].rotation.z = flap;
+      rig.tail.rotation.y = Math.sin(animTime * 2 + unit.id) * .35 + lunge * .4;
+    }
+
+    function animateMinion(unit, walkPhase, swingAmp) {
+      const { rig } = unit;
+      if (rig.hipBase === undefined) rig.hipBase = rig.hips.position.y;
+      rig.hips.position.y = rig.hipBase + Math.abs(Math.sin(unit.stride)) * swingAmp * .08;
+      if (rig.legs) { rig.legs[0].rotation.x = walkPhase * .9; rig.legs[1].rotation.x = -walkPhase * .9; }
+      const progress = unit.kick > 0 ? 1 - unit.kick / .3 : 0;
+      rig.weapon.rotation.x = unit.melee
+        ? (unit.kick > 0 ? -1.5 + progress * 2.2 : -.2 + walkPhase * .15)
+        : (unit.kick > 0 ? -.9 + progress * .9 : 0);
+      rig.hips.rotation.z = unit.stun > 0 ? Math.sin(animTime * 28) * .08 : 0;
+    }
+
+    function animateHeroBody(hero, dt, walkPhase, swingAmp) {
+      const { rig } = hero, lyra = hero.champion === "lyra";
+      if (rig.hipBase === undefined) rig.hipBase = rig.hips.position.y;
+      const legSwing = walkPhase * (lyra ? .25 : .9);
+      rig.legs[0].rotation.x = legSwing; rig.legs[1].rotation.x = -legSwing;
+      rig.hips.position.y = rig.hipBase + Math.abs(Math.sin(hero.stride)) * swingAmp * .1 + (lyra ? .15 + Math.sin(animTime * 2) * .12 : 0);
+      rig.hips.rotation.z = hero.stun > 0 ? Math.sin(animTime * 28) * .07 : 0;
+
+      let lean = Math.min(hero.vel, 10) * .012, twist = 0;
+      let leftArm = -walkPhase * .8, rightArm = walkPhase * .8, leftSpread = 0, rightSpread = 0;
+      const dashing = isClient ? hero.dashing : !!hero.dash;
+      if (dashing || hero.dashFx > 0) { lean = .7; leftArm = rightArm = .9; }
+      if (hero.cleave > 0) {
+        const progress = 1 - hero.cleave / .5;
+        rightArm = -2.9 + progress * 3.1; lean = -.25 + progress * .75;
+      } else if (hero.kick > 0 && hero.melee) rightArm = -1.9 + (1 - hero.kick / .3) * 2.3;
+      else if (hero.aim > 0 && !hero.melee) rightArm = -1.45;
+      if (hero.spin > 0) {
+        twist = (1 - hero.spin / .8) * Math.PI * 4;
+        leftSpread = -1.3; rightSpread = 1.3; leftArm = rightArm = -.2;
+      }
+      rig.torso.rotation.set(lean, twist, 0);
+      rig.arms[0].rotation.set(leftArm, 0, leftSpread); rig.arms[1].rotation.set(rightArm, 0, rightSpread);
+
+      rig.cape.rotation.x = Math.min(.9, .08 + hero.vel * .05);
+      rig.capeTail.rotation.x = rig.cape.rotation.x * .6 + Math.sin(animTime * 4 + hero.id) * .1;
+      if (rig.muzzle) rig.muzzle.visible = hero.kick > .12;
+      if (lyra) {
+        rig.halo.rotation.z += dt * 1.5;
+        rig.motes.rotation.y += dt * 1.2; rig.motes.position.y = 2.6 + Math.sin(animTime * 2) * .15;
+        rig.orb.scale.setScalar(1 + Math.sin(animTime * 4) * .1);
+        rig.orbRings.forEach((band, i) => { band.rotation.x += dt * (i ? -2.4 : 2.4); band.rotation.y += dt * 1.6; });
+      }
+    }
+
     function animateUnit(unit, dt) {
-      unit.root.position.set(unit.x, 0, unit.z);
-      const moved = Math.hypot(unit.x - unit.prevX, unit.z - unit.prevZ) / Math.max(dt, .001);
+      if (!isClient) unit.fogHidden = !seenBy(player.team, unit);
+      else unit.cd = Math.max(0, unit.cd - dt);
+      const shown = !unit.dead && !unit.fogHidden;
+      unit.root.visible = shown;
+      if (unit.ringMesh) unit.ringMesh.visible = shown;
+      if (unit.line && !shown) unit.line.visible = false;
+      for (const key of ["kick", "aim", "cleave", "spin", "dashFx", "flash"]) unit[key] = Math.max(0, unit[key] - dt);
+
+      const moved = dt > 0 ? Math.hypot(unit.x - unit.prevX, unit.z - unit.prevZ) / dt : 0;
       unit.prevX = unit.x; unit.prevZ = unit.z;
-      unit.vel += ((moved > 60 ? 0 : moved) - unit.vel) * Math.min(1, dt * 12);
-      unit.kick = Math.max(0, unit.kick - dt * 2); unit.aim = Math.max(0, unit.aim - dt);
-      unit.cleave = Math.max(0, unit.cleave - dt); unit.spin = Math.max(0, unit.spin - dt); unit.dashFx = Math.max(0, unit.dashFx - dt);
-      unit.flash = Math.max(0, unit.flash - dt);
+      if (!shown) return;
+      unit.root.position.set(unit.x, 0, unit.z);
+      unit.vel += (Math.min(moved, 40) - unit.vel) * Math.min(1, dt * 10);
 
       const flashing = unit.flash > 0;
       if (flashing !== unit.flashing) {
         unit.flashing = flashing;
-        unit.materials.forEach(material => {
+        for (const material of unit.materials) {
           material.emissive.setHex(flashing ? 0xffffff : material.userData.color);
-          material.emissiveIntensity = flashing ? 1 : material.userData.glow;
-        });
+          material.emissiveIntensity = flashing ? .85 : material.userData.glow;
+        }
+      }
+      const ghostly = unit === player && unit.stealth;
+      if (ghostly !== unit.ghostly) {
+        unit.ghostly = ghostly;
+        for (const material of unit.materials) {
+          material.transparent = ghostly; material.opacity = ghostly ? STEALTH_OPACITY : 1; material.needsUpdate = true;
+        }
       }
 
-      if (unit.stun > 0) {
-        if (!unit.stunMesh) {
-          unit.stunMesh = pivot(unit.root, 0, unit.h + .4, 0);
-          flatRing(unit.stunMesh, .75, .95, sharedBasic(0xfde047, .9, true), 0, 24);
-          for (let k = 0; k < 3; k++) {
-            const angle = k * Math.PI * 2 / 3;
-            part(unit.stunMesh, geo("Octahedron", .18), sharedBasic(0xfef08a), Math.cos(angle) * .9, .15, Math.sin(angle) * .9, false);
-          }
-        }
-        unit.stunMesh.visible = true; unit.stunMesh.rotation.y = clock * 5;
-      } else if (unit.stunMesh) unit.stunMesh.visible = false;
-
-      if (unit.markTime > 0) {
-        if (!unit.markMesh) {
-          unit.markMesh = pivot(unit.root, 0, unit.h + 1.2, 0);
-          const gem = part(unit.markMesh, geo("Octahedron", .42), sharedBasic(0xf43f5e, .95, true), 0, 0, 0, false); gem.scale.y = 1.6;
-          flatRing(unit.markMesh, .55, .7, sharedBasic(0xff1744, .85, true), -.4, 24);
-        }
-        unit.markMesh.visible = true; unit.markMesh.rotation.y = -clock * 3.5;
-        unit.markMesh.position.y = unit.h + 1.2 + Math.sin(clock * 6) * .16;
-      } else if (unit.markMesh) unit.markMesh.visible = false;
-
-      if (isStructure(unit)) {
-        const shielded = isClient ? unit.netOpen === false : !open(unit);
-        if (shielded) {
-          if (!unit.shieldMesh) {
-            const radius = unit.r + 1.4;
-            unit.shieldMesh = pivot(unit.root, 0, 0, 0);
-            part(unit.shieldMesh, geo("Cylinder", radius, radius, unit.h + 1, 20, 1, true), sharedBasic(0x93c5fd, .16, true), 0, (unit.h + 1) / 2, 0, false);
-            flatRing(unit.shieldMesh, radius - .2, radius + .2, sharedBasic(0x93c5fd, .6, true), .22, 32);
-          }
-          unit.shieldMesh.visible = true; unit.shieldMesh.rotation.y = clock * .7;
-        } else if (unit.shieldMesh) unit.shieldMesh.visible = false;
-      }
-
-      const rig = unit.rig;
-      if (unit.kind !== "tower" && unit.kind !== "core") {
-        const turn = Math.atan2(Math.sin(unit.facing - unit.model.rotation.y), Math.cos(unit.facing - unit.model.rotation.y));
-        unit.model.rotation.y += turn * Math.min(1, dt * 16);
-      }
-      const amount = Math.min(1, unit.vel / 6);
-      unit.stride += unit.vel * dt * 1.15;
-      const swing = Math.sin(unit.stride) * amount, bob = Math.abs(Math.cos(unit.stride)) * amount;
-      if (unit.kind === "hero") {
-        const lunging = unit.dash || unit.dashFx > 0;
-        const spinning = unit.spin > 0 ? unit.spin / .8 : 0;
-        unit.model.rotation.y += spinning * Math.PI * 6 * dt;
-        rig.hips.position.y = (unit.champion === "lyra" ? 1.75 + Math.sin(clock * 2.6) * .14 : 1.35 + bob * .2 + Math.sin(clock * 2.4) * .03) - (lunging ? .25 : 0);
-        rig.legs[0].rotation.x = lunging ? .6 : swing * .85; rig.legs[1].rotation.x = lunging ? -.9 : -swing * .85;
-        rig.arms[0].rotation.x = -swing * .75; rig.arms[1].rotation.x = swing * .75;
-        if (unit.champion === "kaelen") {
-          rig.weapon.rotation.set(0, 0, 0);
-          if (spinning > 0) {
-            rig.arms[1].rotation.x = -Math.PI / 2; rig.arms[0].rotation.x = -Math.PI / 2;
-            rig.weapon.rotation.y = Math.PI / 2;
-          } else if (unit.cleave > 0) {
-            const p = 1 - unit.cleave / .5;
-            rig.arms[1].rotation.x = p < .36 ? -Math.PI * 1.35 * (p / .36) : -Math.PI * 1.35 + Math.PI * 1.65 * ((p - .36) / .64);
-            rig.arms[0].rotation.x = rig.arms[1].rotation.x * .6;
-          } else if (unit.aim > 0) {
-            const p = clamp(1 - unit.aim / .45, 0, 1);
-            rig.arms[1].rotation.x = -Math.PI * .75 + p * Math.PI * 1.15;
-            rig.weapon.rotation.y = (p - .5) * 1.1;
-          }
-        } else if (unit.champion === "lyra") {
-          rig.orb.rotation.y = clock * 2.2;
-          rig.orbRings.forEach((band, i) => band.rotation.set(Math.PI / 2 + Math.sin(clock * 1.8 + i) * .5, clock * (i ? -2 : 2.5), 0));
-          rig.halo.rotation.z = clock * .8;
-          rig.motes.rotation.y = -clock * 1.2;
-          rig.motes.position.y = 2.6 + Math.sin(clock * 2.6) * .18;
-          if (unit.aim > 0) { rig.arms[1].rotation.x = -Math.PI / 2 - unit.kick * 1.1; rig.arms[0].rotation.x = -.6; }
-        } else {
-          if (unit.aim > 0) { rig.arms[1].rotation.x = -Math.PI / 2 - unit.kick * 1.4; rig.arms[0].rotation.x = -.8 - unit.kick; }
-          rig.muzzle.visible = unit.kick > .14;
-          rig.muzzle.scale.setScalar(.6 + unit.kick * 3); rig.muzzle.rotation.y = clock * 20;
-        }
-        rig.torso.rotation.x = (lunging ? .48 : amount * .18) - unit.kick * .55;
-        rig.torso.position.z = lunging ? .45 : -unit.kick * .8;
-        rig.pauldrons.forEach((pauldron, i) => { pauldron.position.y = (unit.champion === "lyra" ? .9 : 1.14) + Math.sin(clock * 3 + i * 2) * .08; });
-        rig.cape.rotation.x = .14 + (lunging ? .9 : amount * .65) + Math.sin(clock * 7) * (.04 + amount * .08);
-        rig.capeTail.rotation.x = amount * .3 + Math.sin(clock * 7 - 1.2) * (.07 + amount * .14);
-      } else if (unit.kind === "minion") {
-        rig.hips.position.y = (unit.ranged ? 0 : .78) + bob * .12;
-        if (rig.legs) { rig.legs[0].rotation.x = swing * .7; rig.legs[1].rotation.x = -swing * .7; }
-        else rig.hips.rotation.z = swing * .09;
-        rig.weapon.rotation.x = unit.kick > 0 ? (unit.ranged ? 1 : -1.4) * unit.kick * 3 : swing * .35;
-      } else if (unit.kind === "camp") {
-        rig.hips.position.y = 1.5 + Math.sin(clock * 2 + unit.id) * .07 + bob * .15;
-        rig.legs.forEach((leg, i) => { leg.rotation.x = (i === 0 || i === 3 ? 1 : -1) * swing * .65; });
-        rig.head.position.z = 1.55 + unit.kick * 2; rig.head.rotation.x = unit.kick * 1.4;
-      } else if (unit.kind === "tower") {
-        rig.crystal.rotation.y = clock * 1.4; rig.crystal.position.y = 7.7 + Math.sin(clock * 2 + unit.id) * .2;
-        rig.crystal.scale.setScalar(1 + unit.kick * .8);
-        rig.halo.rotation.set(Math.PI / 2 + Math.sin(clock) * .25, 0, clock);
-        const foe = unit.aimId ? unitById.get(unit.aimId) : null;
-        unit.line.visible = !!foe && !foe.dead;
-        if (unit.line.visible) {
-          const positions = unit.line.geometry.attributes.position;
-          positions.setXYZ(0, unit.x, 7.7, unit.z); positions.setXYZ(1, foe.x, 1.5, foe.z); positions.needsUpdate = true;
-        }
-      } else {
-        rig.crystal.rotation.y = clock * .8; rig.crystal.position.y = 6.6 + Math.sin(clock * 1.6) * .3;
-        rig.shards.rotation.y = -clock * .6;
-        rig.rings.forEach((band, i) => band.rotation.set(Math.PI / 2 + Math.sin(clock * .7 + i) * .45, 0, clock * (i ? -.9 : .6)));
-      }
+      if (unit.kind === "tower" || unit.kind === "core") { animateStructure(unit, dt); return; }
+      const turn = Math.atan2(Math.sin(unit.facing - unit.model.rotation.y), Math.cos(unit.facing - unit.model.rotation.y));
+      unit.model.rotation.y += turn * Math.min(1, dt * 16);
+      const swingAmp = Math.min(1, unit.vel / 3);
+      unit.stride += dt * (3 + Math.min(unit.vel, 12) * 1.1);
+      const walkPhase = Math.sin(unit.stride) * swingAmp;
+      if (unit.kind === "camp") animateMonster(unit, dt, walkPhase, swingAmp);
+      else if (unit.kind === "hero") animateHeroBody(unit, dt, walkPhase, swingAmp);
+      else animateMinion(unit, walkPhase, swingAmp);
     }
 
-    function spawnGhost(hero) {
-      const material = glowMaterial(hero.champion === "kaelen" ? 0xf43f5e : hero.champion === "lyra" ? 0xa78bfa : 0x38bdf8, .4, true);
-      const model = hero.model.clone(true);
-      model.position.set(hero.x, 0, hero.z);
-      model.traverse(node => { if (node.isMesh) { node.material = material; node.castShadow = false; } });
-      scene.add(model); ghosts.push({ model, material, life: .35 });
+    function spawnGhost(hero, color) {
+      if (ghosts.length >= 60) return;
+      const mesh = part(scene, geo("Cylinder", .55, .7, 3.4, 8), glowMaterial(color, .45, true), hero.x, 1.7, hero.z, false);
+      mesh.rotation.y = hero.facing; ghosts.push({ mesh, life: .35 });
+    }
+
+    function createEchoClone() {
+      const group = pivot(scene, 0, 0, 0), glow = sharedBasic(0x8b5cf6, .45, true), core = sharedBasic(0xc4b5fd, .7, true);
+      part(group, geo("Cone", 1, 2.6, 8), glow, 0, 1.3, 0, false);
+      part(group, geo("Sphere", .4, 8, 8), core, 0, 3, 0, false);
+      part(group, geo("Torus", .75, .04, 6, 24), core, 0, 3.7, 0, false).rotation.x = Math.PI / 2;
+      flatRing(group, 1.4, 1.7, sharedBasic(0x7c3aed, .7, true), .25, 32);
+      return group;
     }
 
     function animateHeroEffects(hero, dt) {
-      const visuals = hero.visuals;
-      visuals.orbit.visible = hero.b.as > 0; visuals.aura.visible = hero.b.ult > 0;
-      visuals.recall.visible = hero.recall > 0; visuals.edge.visible = hero.b.edge > 0;
-      if (visuals.edge.visible) {
-        visuals.edge.rotation.z = clock * 4;
-        visuals.edge.scale.setScalar(1 + Math.sin(clock * 10) * .08);
-      }
-      if (visuals.orbit.visible) {
-        visuals.orbit.rotation.set(Math.sin(clock * 2) * .3, clock * 5, Math.cos(clock * 2) * .3);
-        if (Math.random() < dt * 18) burst(hero.x + .7, 1.4, hero.z, 0xa78bfa, 1, 2);
-      }
-      if (visuals.aura.visible) {
-        const pulse = 1 + Math.sin(clock * 12) * .09;
-        visuals.flame.scale.set(pulse, 1 + Math.sin(clock * 9) * .12, pulse); visuals.flame.rotation.y = clock * 3;
-        visuals.orbs.forEach((orb, i) => {
-          const angle = clock * 2.8 + i / visuals.orbs.length * Math.PI * 2;
-          orb.position.set(Math.cos(angle) * 2, .6 + ((clock * 1.5 + i * .55) % 3.2), Math.sin(angle) * 2);
+      const fxState = hero.visuals, buffs = hero.b, shown = hero.root.visible;
+      const color = hero.champion === "kaelen" ? 0xff1744 : hero.champion === "lyra" ? 0x8b5cf6 : colorOf(hero.team);
+
+      fxState.orbit.visible = buffs.as > 0;
+      if (buffs.as > 0) { fxState.orbit.rotation.y += dt * 5; fxState.orbit.rotation.x = Math.sin(animTime * 2) * .15; }
+
+      const overdrive = buffs.ult > 0, lyra = hero.champion === "lyra";
+      fxState.aura.visible = overdrive;
+      if (overdrive) {
+        fxState.aura.rotation.y += dt * (lyra ? 2 : 3);
+        const pulse = 1 + Math.sin(animTime * 10) * .08;
+        fxState.flame.scale.set(pulse, 1 + Math.sin(animTime * 7) * .1, pulse);
+        fxState.orbs.forEach((orb, i) => {
+          const angle = animTime * (lyra ? 3.2 : 4.5) + i * Math.PI * 2 / fxState.orbs.length, radius = 2.1 + Math.sin(animTime * 3 + i) * .25;
+          orb.position.set(Math.cos(angle) * radius, 1.1 + (i % 3) * .9 + Math.sin(animTime * 5 + i) * .2, Math.sin(angle) * radius);
+        });
+        fxState.swirl.forEach((group, i) => {
+          group.rotation.y += dt * (i ? -3.5 : 3.5); group.rotation.x = Math.sin(animTime * 2 + i) * .2;
         });
       }
-      if (visuals.recall.visible) {
-        const progress = 1 - hero.recall / RECALL_TIME;
-        visuals.segments.forEach((segment, i) => { segment.visible = i < Math.ceil(progress * visuals.segments.length); });
-        visuals.beam.rotation.y = clock * 4; visuals.beam.scale.set(1 - progress * .35, 1, 1 - progress * .35);
-        if (Math.random() < dt * 24) sparkle(hero.x, hero.z, 0xc084fc);
+
+      fxState.recall.visible = hero.recall > 0;
+      if (hero.recall > 0) {
+        const progress = clamp(1 - hero.recall / RECALL_TIME, 0, 1);
+        fxState.recall.rotation.y += dt * 3;
+        fxState.segments.forEach((segment, i) => { segment.position.y = Math.max(0, Math.sin(animTime * 6 + i * .5)) * (.3 + progress); });
+        fxState.beam.scale.set(1, .25 + progress * .75, 1); fxState.beam.rotation.y += dt * 2;
       }
-      if (hero.b.echo > 0 && !hero.dead) {
-        if (!visuals.clone) {
-          const clone = pivot(scene, hero.b.echoX, 0, hero.b.echoZ);
-          const cloneMaterial = glowMaterial(0x8b5cf6, .45, true);
-          const model = hero.model.clone(true);
-          model.traverse(node => { if (node.isMesh) { node.material = cloneMaterial; node.castShadow = false; } });
-          clone.add(model);
-          flatRing(clone, 1.5, 1.85, sharedBasic(0xa78bfa, .85, true), .22, 32);
-          part(clone, geo("Cylinder", .95, 1.25, 3.6, 16, 1, true), sharedBasic(0x7c3aed, .18, true), 0, 1.8, 0, false);
-          visuals.clone = { group: clone, material: cloneMaterial, model };
+      fxState.edge.visible = buffs.edge > 0;
+      if (buffs.edge > 0) fxState.edge.rotation.z += dt * 4;
+
+      if (shown) {
+        const dashing = isClient ? hero.dashing : !!hero.dash;
+        fxState.ghostTimer -= dt;
+        if (fxState.ghostTimer <= 0 && (dashing || (overdrive && hero.vel > 2))) {
+          fxState.ghostTimer = dashing ? .05 : .09; spawnGhost(hero, color);
         }
-        visuals.clone.group.visible = true;
-        visuals.clone.group.position.set(hero.b.echoX, 0, hero.b.echoZ);
-        visuals.clone.model.position.y = Math.sin(clock * 4) * .25;
-        visuals.clone.model.rotation.y = clock * 1.6;
-        if (Math.random() < dt * 16) sparkle(hero.b.echoX, hero.b.echoZ, 0xa78bfa);
-      } else if (visuals.clone) visuals.clone.group.visible = false;
+        const hasted = buffs.ms > 0 || buffs.blink > 0 || buffs.surge > 0 || buffs.rush > 0 || overdrive;
+        fxState.trailTimer -= dt;
+        if (fxState.trailTimer <= 0 && hasted && hero.vel > 3) { fxState.trailTimer = .06; burst(hero.x, .4, hero.z, color, 1, 2); }
+        fxState.sparkTimer -= dt;
+        if (fxState.sparkTimer <= 0 && buffs.dragon > 0) { fxState.sparkTimer = .08; sparkle(hero.x, hero.z, 0xf59e0b); }
+        fxState.momentumTimer -= dt;
+        if (fxState.momentumTimer <= 0 && buffs.momentum > 0) {
+          fxState.momentumTimer = Math.max(.08, .5 - buffs.momentum * .01); sparkle(hero.x, hero.z, 0xc4b5fd);
+        }
+      }
 
-      if ((hero.b.ms > 0 || hero.b.blink > 0 || hero.dash) && hero.vel > 1) {
-        visuals.ghostTimer -= dt;
-        if (visuals.ghostTimer <= 0) { visuals.ghostTimer = .07; spawnGhost(hero); }
-      }
-      if (hero.b.ms > 0 || hero.b.ult > 0 || hero.b.blink > 0) {
-        visuals.trailTimer -= dt;
-        if (visuals.trailTimer <= 0) { visuals.trailTimer = .09; burst(hero.x, 1, hero.z, hero.b.ult > 0 ? 0xdc2626 : hero.b.blink > 0 ? 0xa78bfa : 0x38bdf8, 1, 1); }
-      }
-      if (hero.b.momentum > 0 && hero.vel > 1) {
-        visuals.momentumTimer -= dt;
-        if (visuals.momentumTimer <= 0) { visuals.momentumTimer = Math.max(.05, .24 - hero.b.momentum * .02); sparkle(hero.x, hero.z, 0x67e8f9); }
-      }
-      if (onPad(hero) && (hero.st.hp < hero.st.maxHp - .5 || hero.st.mana < hero.st.maxMana - .5)) {
-        visuals.sparkTimer -= dt;
-        if (visuals.sparkTimer <= 0) { visuals.sparkTimer = .06; sparkle(hero.x, hero.z, 0x4ade80); sparkle(hero.x, hero.z, 0x60a5fa); }
+      if (!lyra) return;
+      const echoActive = buffs.echo > 0 && !hero.dead && !hero.fogHidden;
+      if (echoActive && !fxState.clone) fxState.clone = createEchoClone();
+      if (!fxState.clone) return;
+      fxState.clone.visible = echoActive;
+      if (echoActive) {
+        fxState.clone.position.set(buffs.echoX, Math.sin(animTime * 3) * .15, buffs.echoZ);
+        fxState.clone.rotation.y += dt * 1.5; fxState.clone.scale.setScalar(1 + Math.sin(animTime * 5) * .04);
       }
     }
 
-    const targetMarker = pivot(scene);
-    flatRing(targetMarker, 1.15, 1.45, sharedBasic(0xff2d2d, .95, true), .3);
-    flatRing(targetMarker, 1.45, 1.95, sharedBasic(0xff2d2d, .25, true), .29);
-    for (let k = 0; k < 4; k++) {
-      const angle = k * Math.PI / 2;
-      part(targetMarker, geo("Box", .24, .1, .7), sharedBasic(0xff6b6b), Math.sin(angle) * 1.8, .32, Math.cos(angle) * 1.8, false).rotation.y = angle;
-    }
+    // Previews
+    const previewFill = sharedBasic(0xf43f5e, .28, true), previewEdge = sharedBasic(0xfda4af, .8, true);
+    const lineGroup = pivot(scene), linePlane = part(lineGroup, geo("Plane", 1, 1), previewFill, 0, .3, 0, false);
+    linePlane.rotation.x = -Math.PI / 2;
+    const coneGroup = pivot(scene); flatSector(coneGroup, 1, .85, 24, previewFill, .3);
+    const areaGroup = pivot(scene), areaDisc = part(areaGroup, geo("Circle", RIFT_RADIUS, 40), previewFill, 0, .3, 0, false);
+    areaDisc.rotation.x = -Math.PI / 2; flatRing(areaGroup, RIFT_RADIUS - .35, RIFT_RADIUS, previewEdge, .32, 48);
+    const rangeRing = flatRing(scene, .985, 1, sharedBasic(0xffffff, .35, true), .28, 72);
+    const attackRing = flatRing(scene, .985, 1, sharedBasic(0xf87171, .3, true), .26, 64);
+    const targetRing = flatRing(scene, 1.3, 1.6, sharedBasic(0xef4444, .9, true), .3, 32);
+    const previewNodes = [lineGroup, coneGroup, areaGroup, rangeRing, attackRing, targetRing];
 
-    const rangeMarker = pivot(scene);
-    flatRing(rangeMarker, player.range - .25, player.range, sharedBasic(0x22d3ee, .9, true), .28, 72);
-    flatRing(rangeMarker, player.range - 1.1, player.range - .25, sharedBasic(0x8b5cf6, .16, true), .27, 72);
-    rangeMarker.visible = false;
-
-    const preview = pivot(scene);
-    const maxRangeRing = flatRing(preview, RIFT_RANGE - .35, RIFT_RANGE, sharedBasic(0xa855f7, .45, true), .24, 72);
-    const areaReticle = pivot(preview, 0, 0, 0);
-    const areaDisc = part(areaReticle, geo("Circle", RIFT_RADIUS, 48), sharedBasic(0xc026d3, .22, true), 0, .26, 0, false); areaDisc.rotation.x = -Math.PI / 2;
-    flatRing(areaReticle, RIFT_RADIUS - .3, RIFT_RADIUS, sharedBasic(0xf0abfc, .95, true), .28, 48);
-    flatRing(areaReticle, RIFT_RADIUS * .42, RIFT_RADIUS * .42 + .18, sharedBasic(0xa855f7, .8, true), .28, 36);
-    const coneGuide = pivot(preview, 0, 0, 0);
-    flatSector(coneGuide, VOLLEY_RANGE, .82, 24, sharedBasic(0xf43f5e, .16, true), .25);
-    for (const offset of KNIFE_SPREAD) {
-      const ray = part(coneGuide, geo("Box", .12, .05, VOLLEY_RANGE), sharedBasic(0xfda4af, .55, true), Math.sin(offset) * VOLLEY_RANGE / 2, .27, Math.cos(offset) * VOLLEY_RANGE / 2, false);
-      ray.rotation.y = offset;
-    }
-    const dashGuide = pivot(preview, 0, 0, 0);
-    const dashShaft = part(dashGuide, geo("Plane", DASH_WIDTH * 1.4, DASH_DISTANCE - 1.8), sharedBasic(0xf43f5e, .2, true), 0, .25, (DASH_DISTANCE - 1.8) / 2, false);
-    dashShaft.rotation.x = -Math.PI / 2;
-    flatSector(dashGuide, 2.2, 1.2, 3, sharedBasic(0xfda4af, .8, true), .27, DASH_DISTANCE);
-    const lineGuide = pivot(preview, 0, 0, 0);
-    const lineShaft = part(lineGuide, geo("Plane", 1.1, SKILLSHOT_RANGE - 1.4), sharedBasic(0xc084fc, .22, true), 0, .25, (SKILLSHOT_RANGE - 1.4) / 2, false);
-    lineShaft.rotation.x = -Math.PI / 2;
-    flatSector(lineGuide, 1.8, 1.1, 3, sharedBasic(0xe9d5ff, .85, true), .27, SKILLSHOT_RANGE);
-    preview.visible = false;
-
-    function updatePreview() {
-      preview.visible = !!aiming && !player.dead && !over && player.stun <= 0;
-      if (!preview.visible) return;
-      const mode = playerKit.abilities[aiming.slot].aim, cursor = groundAt();
-      const dx = cursor.x - player.x, dz = cursor.z - player.z, d = Math.hypot(dx, dz), heading = d > .01 ? Math.atan2(dx, dz) : player.facing;
-      maxRangeRing.visible = areaReticle.visible = mode === "area";
-      coneGuide.visible = mode === "cone"; dashGuide.visible = mode === "dash"; lineGuide.visible = mode === "line";
-      if (mode === "area") {
-        maxRangeRing.position.set(player.x, .24, player.z);
-        const reach = Math.min(d, RIFT_RANGE);
-        areaReticle.position.set(player.x + (d > .01 ? dx / d * reach : 0), 0, player.z + (d > .01 ? dz / d * reach : 0));
-      } else {
-        const guide = mode === "cone" ? coneGuide : mode === "dash" ? dashGuide : lineGuide;
-        guide.position.set(player.x, 0, player.z); guide.rotation.y = heading;
+    function updatePreviews(dt) {
+      previewNodes.forEach(node => { node.visible = false; });
+      if (player.dead || over) return;
+      const target = player.targetId ? unitById.get(player.targetId) : null;
+      if (target && !target.dead && target.root.visible) {
+        targetRing.visible = true; targetRing.position.set(target.x, .3, target.z);
+        targetRing.scale.setScalar(target.r * .9 + .4); targetRing.rotation.z += dt * 2;
+        attackRing.visible = true; attackRing.position.set(player.x, .26, player.z); attackRing.scale.setScalar(player.range);
+      }
+      if (!aiming) return;
+      const ability = playerKit.abilities[aiming.slot], point = groundAt(), aim = aimDirection(player, point.x, point.z);
+      const heading = Math.atan2(aim.x, aim.z);
+      rangeRing.visible = true; rangeRing.position.set(player.x, .28, player.z); rangeRing.scale.setScalar(ability.range);
+      if (ability.aim === "line" || ability.aim === "dash") {
+        const width = ability.aim === "dash" ? DASH_WIDTH * 2 : 1.8;
+        lineGroup.visible = true; lineGroup.position.set(player.x, 0, player.z); lineGroup.rotation.y = heading;
+        linePlane.scale.set(width, ability.range, 1); linePlane.position.z = ability.range / 2;
+      } else if (ability.aim === "cone") {
+        coneGroup.visible = true; coneGroup.position.set(player.x, 0, player.z); coneGroup.rotation.y = heading;
+        coneGroup.scale.setScalar(ability.range);
+      } else if (ability.aim === "area") {
+        const reach = Math.min(aim.length, ability.range);
+        areaGroup.visible = true; areaGroup.position.set(player.x + aim.x * reach, 0, player.z + aim.z * reach);
       }
     }
 
-    function updateLights(focusX, focusZ) {
-      const sources = [];
-      const add = (x, y, z, color, intensity, bias) => sources.push({ x, y, z, color, intensity, score: Math.hypot(x - focusX, z - focusZ) - bias });
+    function updateCamera(dt) {
+      zoom += (zoomTarget - zoom) * Math.min(1, dt * 8);
+      if (trackedDead && !player.dead) { trackedX = player.x; trackedZ = player.z; }
+      trackedDead = !!player.dead;
+      if (cfg.lock) { trackedX = player.x; trackedZ = player.z; }
+      else {
+        const edge = 28, pan = 70 * dt;
+        if (mouse.x < edge) trackedX -= pan; else if (mouse.x > innerWidth - edge) trackedX += pan;
+        if (mouse.y < edge) trackedZ -= pan; else if (mouse.y > innerHeight - edge) trackedZ += pan;
+        trackedX = clamp(trackedX, -W, W); trackedZ = clamp(trackedZ, -100, 100);
+      }
+      const follow = 1 - Math.pow(cfg.cam, dt * 6);
+      camX += (trackedX - camX) * follow; camZ += (trackedZ - camZ) * follow;
+      shake = Math.max(0, shake - dt * 3);
+      const shakeX = (Math.random() - .5) * shake * 1.2, shakeZ = (Math.random() - .5) * shake * 1.2;
+      camera.position.set(camX + shakeX, zoom * .82, camZ + zoom * .5 + shakeZ);
+      camera.lookAt(camX, 0, camZ); camera.updateMatrixWorld();
+      sun.position.set(camX + 40, 90, camZ + 30); sun.target.position.set(camX, 0, camZ); sun.target.updateMatrixWorld();
+    }
+
+    function updateFog(dt) {
+      fogTimer -= dt;
+      if (fogTimer > 0) return;
+      fogTimer = .14;
+      const width = fogCanvas.width, height = fogCanvas.height, scaleX = width / FOG_W, scaleY = height / FOG_H;
+      fogCtx.globalCompositeOperation = "source-over"; fogCtx.clearRect(0, 0, width, height);
+      fogCtx.fillStyle = "rgba(3,4,10,.72)"; fogCtx.fillRect(0, 0, width, height);
+      fogCtx.globalCompositeOperation = "destination-out";
       for (const unit of units) {
-        if (unit.kind === "tower") add(unit.x, 7.5, unit.z, colorOf(unit.team), 1.2, 6);
-        if (unit.kind === "core") add(unit.x, 7, unit.z, colorOf(unit.team), 2, 10);
+        const range = VISION_RANGE[unit.kind];
+        if (!range || unit.dead || unit.team !== player.team) continue;
+        fogCtx.save();
+        fogCtx.translate((unit.x + FOG_W / 2) * scaleX, (unit.z + FOG_H / 2) * scaleY); fogCtx.scale(scaleX, scaleY);
+        const gradient = fogCtx.createRadialGradient(0, 0, range * .55, 0, 0, range);
+        gradient.addColorStop(0, "rgba(0,0,0,1)"); gradient.addColorStop(1, "rgba(0,0,0,0)");
+        fogCtx.fillStyle = gradient; fogCtx.beginPath(); fogCtx.arc(0, 0, range, 0, Math.PI * 2); fogCtx.fill();
+        fogCtx.restore();
       }
-      projectiles.forEach(p => add(p.x, p.y, p.z, p.color, p.size > .5 ? 2 : 1.1, 12));
-      sources.sort((a, b) => a.score - b.score);
+      fogCtx.globalCompositeOperation = "source-over";
+      fogTexture.needsUpdate = true;
+    }
+
+    function updateLights() {
+      const spots = [];
+      for (const shot of projectiles) {
+        const kind = shotKind(shot);
+        if (kind === "homing" || kind === "knife") continue;
+        spots.push({ x: shot.x, y: shot.y || SHOT_HEIGHT[kind], z: shot.z, color: shot.color, power: 1.4 });
+      }
+      for (const zone of zones) spots.push({ x: zone.x, y: 2, z: zone.z, color: zone.kind ? 0x8b5cf6 : 0xe879f9, power: 1.2 });
+      for (const hero of heroes) {
+        if (hero.b.ult > 0 && hero.root.visible) spots.push({ x: hero.x, y: 2.5, z: hero.z, color: hero.champion === "lyra" ? 0x8b5cf6 : 0xdc2626, power: 1.6 });
+      }
+      spots.sort((a, b) => Math.hypot(a.x - camX, a.z - camZ) - Math.hypot(b.x - camX, b.z - camZ));
       lightPool.forEach((light, i) => {
-        const source = sources[i];
-        if (!source) { light.intensity = 0; return; }
-        light.position.set(source.x, source.y, source.z); light.color.setHex(source.color); light.intensity = source.intensity;
+        const spot = spots[i];
+        if (!spot) { light.intensity = 0; return; }
+        light.color.setHex(spot.color); light.position.set(spot.x, spot.y, spot.z); light.intensity = spot.power;
       });
     }
 
-    const floatVector = new THREE.Vector3();
     function render(dt) {
-      clock += dt;
-      for (const unit of units) {
-        if (unit.dead) { unit.prevX = unit.x; unit.prevZ = unit.z; continue; }
-        animateUnit(unit, dt);
-        if (unit.kind === "hero") animateHeroEffects(unit, dt);
-      }
-      projectiles.forEach(p => p.mesh.position.set(p.x, p.y, p.z));
-      zones.forEach(zone => {
-        zone.disc.rotation.z += dt * 3;
-        zone.layers.forEach((layer, i) => { layer.rotation.y -= dt * (4 + i * 3); layer.position.y = Math.sin(clock * 6 + i * 2) * .25; });
-        if (zone.spin) zone.spin.rotation.y += dt * 5;
-      });
+      animTime += dt;
+      for (const unit of units) animateUnit(unit, dt);
+      for (const hero of heroes) animateHeroEffects(hero, dt);
 
-      const targetId = isClient ? player.targetId : (player.target && !player.target.dead ? player.target.id : 0);
-      const target = targetId ? unitById.get(targetId) : null;
-      targetMarker.visible = !!target && !target.dead && !player.dead;
-      if (targetMarker.visible) {
-        targetMarker.position.set(target.x, 0, target.z); targetMarker.rotation.y = clock * 2;
-        const size = Math.max(1, target.r * .95) * (1 + Math.sin(clock * 7) * .07);
-        targetMarker.scale.set(size, 1, size);
+      for (const shot of projectiles) {
+        const kind = shotKind(shot), source = shot.src || unitById.get(shot.srcId);
+        shot.mesh.position.set(shot.x, shot.y || SHOT_HEIGHT[kind], shot.z);
+        shot.mesh.visible = !(source && source.fogHidden);
+        if (kind === "orb" || kind === "homing") shot.mesh.rotation.y += dt * 8;
+      }
+      for (const zone of zones) {
+        if (isClient) zone.t -= dt;
+        if (zone.kind === 0) zone.layers.forEach((layer, i) => { layer.rotation.y += dt * (i ? -2.5 : 3); });
+        else {
+          zone.spin.rotation.y += dt * 4;
+          zone.mesh.scale.setScalar(.35 + clamp(1 - zone.t / SNARE_DELAY, 0, 1) * .65);
+        }
       }
 
-      rangeMarker.visible = !!keys[" "] && !player.dead && !over;
-      if (rangeMarker.visible) { rangeMarker.position.set(player.x, 0, player.z); rangeMarker.rotation.y = clock * .8; }
-      updatePreview();
-
-      for (let i = ghosts.length - 1; i >= 0; i--) {
-        const ghost = ghosts[i]; ghost.life -= dt; ghost.material.opacity = Math.max(0, ghost.life / .35 * .4);
-        if (ghost.life <= 0) { scene.remove(ghost.model); ghost.material.dispose(); ghosts.splice(i, 1); }
-      }
       for (let i = fx.length - 1; i >= 0; i--) {
-        const effect = fx[i]; effect.t += dt;
+        const effect = fx[i];
+        effect.t += dt;
         if (effect.t < 0) continue;
-        effect.mesh.visible = true; const k = effect.t / effect.duration;
-        effect.mesh.scale.setScalar(effect.from + (effect.to - effect.from) * k);
+        const progress = Math.min(1, effect.t / effect.duration), material = effect.mesh.material;
+        if (effect.base === undefined) effect.base = material.opacity;
+        effect.mesh.visible = true;
+        effect.mesh.scale.setScalar(effect.from + (effect.to - effect.from) * progress);
         if (effect.spin) effect.mesh.rotation.z += effect.spin * dt;
-        effect.mesh.material.opacity = Math.max(0, 1 - k);
-        if (k >= 1) { scene.remove(effect.mesh); effect.mesh.material.dispose(); fx.splice(i, 1); }
+        material.opacity = effect.base * (1 - progress * progress);
+        if (progress >= 1) { scene.remove(effect.mesh); material.dispose(); fx.splice(i, 1); }
+      }
+      for (let i = ghosts.length - 1; i >= 0; i--) {
+        const ghost = ghosts[i];
+        ghost.life -= dt;
+        if (ghost.life <= 0) { scene.remove(ghost.mesh); ghost.mesh.material.dispose(); ghosts.splice(i, 1); continue; }
+        ghost.mesh.material.opacity = ghost.life / .35 * .45;
       }
       for (let i = particles.length - 1; i >= 0; i--) {
-        const p = particles[i]; p.life -= dt; if (!p.rise) p.vy -= 18 * dt;
-        p.mesh.position.x += p.vx * dt; p.mesh.position.y = Math.max(.1, p.mesh.position.y + p.vy * dt); p.mesh.position.z += p.vz * dt;
-        p.mesh.scale.setScalar(Math.max(.01, p.life * 2));
-        if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+        const particle = particles[i];
+        particle.life -= dt;
+        if (particle.life <= 0) { scene.remove(particle.mesh); particles.splice(i, 1); continue; }
+        if (!particle.rise) particle.vy -= 18 * dt;
+        particle.mesh.position.x += particle.vx * dt; particle.mesh.position.y += particle.vy * dt; particle.mesh.position.z += particle.vz * dt;
+        particle.mesh.scale.setScalar(Math.max(.1, particle.life / .5));
       }
 
-      if (Math.hypot(player.x - trackedX, player.z - trackedZ) > 20 || (trackedDead && !player.dead)) { camX = player.x; camZ = player.z; }
-      trackedX = player.x; trackedZ = player.z; trackedDead = !!player.dead;
+      updateCamera(dt);
+      updatePreviews(dt);
+      updateFog(dt);
+      updateLights();
 
-      shake = Math.max(0, shake - dt * 2.5);
-      if (cfg.lock) {
-        const k = 1 - Math.exp(-dt / Math.max(.01, cfg.cam));
-        camX += (player.x - camX) * k; camZ += (player.z - camZ) * k;
-      } else {
-        const pan = zoom * .9 * dt;
-        if (mouse.x < 20) camX -= pan; if (mouse.x > innerWidth - 20) camX += pan;
-        if (mouse.y < 20) camZ -= pan; if (mouse.y > innerHeight - 20) camZ += pan;
-        camX = clamp(camX, -185, 185); camZ = clamp(camZ, -98, 98);
-      }
-      zoom += (zoomTarget - zoom) * Math.min(1, dt * 10);
-      const pitch = 55 * Math.PI / 180;
-      camera.position.set(camX + (Math.random() - .5) * shake, Math.sin(pitch) * zoom + (Math.random() - .5) * shake, camZ + Math.cos(pitch) * zoom);
-      camera.lookAt(camX, 0, camZ); camera.updateMatrixWorld();
-      sun.position.set(camX + 35, 80, camZ + 28); sun.target.position.set(camX, 0, camZ);
-      updateLights(camX, camZ);
-
-      const rect = renderer.domElement.getBoundingClientRect();
       for (let i = floats.length - 1; i >= 0; i--) {
-        const f = floats[i]; f.t += dt; floatVector.set(f.x, f.y + f.t * 2, f.z).project(camera);
-        f.el.style.left = rect.left + (floatVector.x * .5 + .5) * rect.width + "px";
-        f.el.style.top = rect.top + (-floatVector.y * .5 + .5) * rect.height + "px";
-        f.el.style.opacity = Math.max(0, 1 - f.t);
-        if (f.t >= 1) { f.el.remove(); floats.splice(i, 1); }
+        const item = floats[i];
+        item.t += dt;
+        if (item.t > 1.1) { item.el.remove(); floats.splice(i, 1); continue; }
+        barVector.set(item.x, item.y + item.t * 2, item.z).project(camera);
+        item.el.style.left = (barVector.x * .5 + .5) * innerWidth + "px";
+        item.el.style.top = (-barVector.y * .5 + .5) * innerHeight + "px";
+        item.el.style.opacity = barVector.z < 1 ? String(1 - item.t / 1.1) : "0";
       }
-      drawBars(); updateHud(); drawMinimap(); renderer.render(scene, camera);
+
+      drawBars(); updateHud(); drawMinimap();
+      renderer.render(scene, camera);
     }
 
-    let last = performance.now(), lastSend = 0;
+    // Main loop
+    let lastTime = performance.now(), lastSend = 0, lastInputKey = "", lastInputAt = 0;
+
     function syncNetwork(now) {
-      if (net.role === "solo" || now - lastSend < NET_INTERVAL - 2) return;
-      lastSend = now;
-      if (isHost) broadcast();
-      else if (net.hostConn && net.hostConn.open) net.hostConn.send({ type: "input", ...readMovement() });
+      if (isHost) {
+        if (now - lastSend >= NET_INTERVAL) { lastSend = now; broadcast(); }
+      } else if (isClient && net.hostConn && net.hostConn.open) {
+        const movement = readMovement(), key = movement.x + "," + movement.z;
+        if (key !== lastInputKey || now - lastInputAt > 250) {
+          lastInputKey = key; lastInputAt = now;
+          try { net.hostConn.send({ type: "input", x: movement.x, z: movement.z }); } catch (error) { /* connection closing */ }
+        }
+      }
+    }
+
+    function tick(now) {
+      const elapsed = Math.min(2, Math.max(0, (now - lastTime) / 1000));
+      lastTime = now;
+      if (!isClient) {
+        for (let remaining = elapsed; remaining > 0; remaining -= .05) step(Math.min(.05, remaining));
+      }
+      syncNetwork(now);
+      return Math.min(elapsed, .1);
     }
 
     function frame(now) {
       requestAnimationFrame(frame);
-      const dt = clamp((now - last) / 1000, 0, .05); last = Math.max(last, now);
+      const dt = tick(now);
+      if (document.hidden) return;
       if (isClient) interpolate(dt);
-      else if (!over) step(dt);
-      syncNetwork(now);
       render(dt);
     }
 
-    // Keeps a hosted match running while the host's tab is in the background.
-    if (isHost) {
-      try {
-        const source = URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 50)"], { type: "text/javascript" }));
-        new Worker(source).onmessage = () => {
-          if (!document.hidden) return;
-          const now = performance.now();
-          let elapsed = Math.min(1, (now - last) / 1000); last = now;
-          while (elapsed > .001 && !over) { const dt = Math.min(.05, elapsed); step(dt); elapsed -= dt; }
-          syncNetwork(now);
-        };
-      } catch (error) { /* worker unavailable */ }
-    }
+    // Keeps the host simulation and snapshots running while the tab is in the background.
+    try {
+      const workerUrl = URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),50)"], { type: "text/javascript" }));
+      const ticker = new Worker(workerUrl);
+      ticker.onmessage = () => { if (document.hidden) tick(performance.now()); };
+    } catch (error) { /* background ticking unavailable */ }
+
     requestAnimationFrame(frame);
   }
 
@@ -2761,7 +3247,5 @@ Promise.all([
   loadScript("https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"),
   loadScript("https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js").catch(() => null),
   loadItems()
-]).then(([, , items]) => start(items)).catch(() => {
-  document.body.insertAdjacentHTML("beforeend", "<p style='color:#fff;position:fixed;top:10px;left:10px'>Failed to load Three.js.</p>");
-});
+]).then(([, , items]) => start(items));
 })();
