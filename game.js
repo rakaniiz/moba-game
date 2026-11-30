@@ -1972,8 +1972,7 @@ const start = items => {
       emit("ring", hero.x, hero.z, 2.4, 0xc4b5fd, .4);
     }
 
-    const applyLifesteal = (hero, dealt)
- => { if (!hero.dead && hero.st.lifesteal > 0) hero.st.heal(dealt * hero.st.lifesteal); };
+    const applyLifesteal = (hero, dealt) => { if (!hero.dead && hero.st.lifesteal > 0) hero.st.heal(dealt * hero.st.lifesteal); };
 
     function fireHero(hero, target) {
       const stats = hero.st, empowered = hero.b.edge > 0;
