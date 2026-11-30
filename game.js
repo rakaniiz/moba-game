@@ -14,7 +14,7 @@ const deepFreeze = object => {
 
 const cfg = { vol: .6, sfx: .8, cam: .12, dmg: true, mini: 1, lock: true };
 const binds = { s1: "1", s2: "2", s3: "3", s4: "4", recall: "b" };
-const AUTO_MANA = 4, FOUNTAIN_RATE = .35, FIRST_WAVE = 3, WAVE_GAP = 30, SEGMENT_HP = 250;
+const AUTO_MANA = 2, FOUNTAIN_RATE = .35, FIRST_WAVE = 3, WAVE_GAP = 30, SEGMENT_HP = 250;
 const RECALL_TIME = 3.5, MINION_AGGRO = 14, NET_INTERVAL = 50, MAX_GUESTS = 5;
 const SELECT_SECONDS = 15, SELECT_GRACE_MS = 1500, MAX_ITEMS = 6, BASE_CRIT = .12, CRIT_MULTIPLIER = 1.75;
 const RIFT_RANGE = 24, RIFT_RADIUS = 5;
@@ -23,15 +23,20 @@ const MARK_TIME = 3, MARK_HEAL = .3, EDGE_TIME = 4;
 const DASH_DISTANCE = 11, DASH_SPEED = 55, DASH_WIDTH = 1.4, DASH_CHARGE_TIME = 4;
 const TEMPEST_RADIUS = 7.5, TEMPEST_HEAL = Object.freeze([0, 45, 75, 110]);
 const SKILLSHOT_RANGE = 16, STUN_TIME = 2, BOLT_SPEED = 48, LANCE_SPEED = 44;
-const SNARE_RADIUS = 5.5, SNARE_DELAY = .35, SNARE_AP_RATIO = .7;
+const SNARE_RADIUS = 5.5, SNARE_DELAY = .35, SNARE_AP_RATIO = .65;
 const ECHO_TIME = 4, ECHO_SPEED = .45, ECHO_SPEED_TIME = 2.5;
-const MOMENTUM_MAX = 8, MOMENTUM_SPEED = .04, LANCE_AP_RATIO = .85, NOVA_RADIUS = 9;
-const ANNOUNCE_MS = 3500;
+const MOMENTUM_MAX = 50, MOMENTUM_SPEED = .015, MOMENTUM_AP = 1.2, LANCE_AP_RATIO = .75, NOVA_RADIUS = 9;
+const ANNOUNCE_MS = 3500, ANNOUNCE_QUEUED_MS = 1800, MULTI_KILL_WINDOW = 10;
+const MINION_SPACING = 1.85;
+const HEAVY_IMPACT_DAMAGE = 18, OVERLORD_CRIT = 2.15, PHASE_BOLT_RATIO = .35;
+const SURGE_MANA = 25, SURGE_SPEED = .15, SURGE_TIME = 1.5, SURGE_COOLDOWN = 4;
+const RUSH_SPEED = 2, RUSH_TIME = 2, BURN_RATIO = .03, BURN_TIME = 2, BURN_TICK = .5;
+const ITEMS_URL = "https://raw.githubusercontent.com/RakanisHyper/moba-game/main/items.json?t=";
 
 const CHAMPIONS = deepFreeze({
   vexar: {
     name: "Vexar", role: "Ranged AD Carry", range: 11, melee: false,
-    base: { hp: 620, mana: 400, regen: 14, ad: 55, as: 1, ms: 9 },
+    base: { hp: 620, mana: 260, regen: 9, ad: 55, as: 1, ms: 9 },
     growth: { hp: 75, mana: 45, regen: 1.5, ad: 3.5 },
     abilities: [
       { name: "Overclocked Barrage", cost: 45, cooldown: 14, aim: "line", range: SKILLSHOT_RANGE, desc: "Hold to aim, release to fire a purple energy bolt (range 16). The first hero, minion or camp it hits is stunned for 2s, and you gain 40% attack speed (+15% per rank) with orbiting rings for 5s." },
@@ -42,7 +47,7 @@ const CHAMPIONS = deepFreeze({
   },
   kaelen: {
     name: "Kaelen", title: "the Bloodblade", role: "Melee Bruiser", range: 3.4, melee: true,
-    base: { hp: 740, mana: 350, regen: 13, ad: 62, as: .95, ms: 9.4 },
+    base: { hp: 740, mana: 228, regen: 8.5, ad: 62, as: .95, ms: 9.4 },
     growth: { hp: 90, mana: 35, regen: 1.3, ad: 3.8 },
     abilities: [
       { name: "Serrated Volley", cost: 45, cooldown: 10, aim: "cone", range: VOLLEY_RANGE, desc: "Hold to aim. Throw a fan of knives (range 14) that damage, slow 35% for 2s and Blood Mark for 3s. Heal for 30% of damage you deal to marked enemies." },
@@ -53,10 +58,10 @@ const CHAMPIONS = deepFreeze({
   },
   lyra: {
     name: "Lyra", title: "the Astral Weaver", role: "Ranged Control Mage", range: 10.5, melee: false,
-    base: { hp: 560, mana: 520, regen: 15, ad: 48, as: .9, ms: 9.2 },
-    growth: { hp: 80, mana: 55, regen: 1.6, ad: 3 },
+    base: { hp: 480, mana: 300, regen: 8, ad: 40, as: .82, ms: 8.8 },
+    growth: { hp: 64, mana: 35, regen: 0.9, ad: 2.2 },
     abilities: [
-      { name: "Astral Lance", cost: 40, cooldown: 10, aim: "line", range: SKILLSHOT_RANGE, desc: "Passive: every lance hit on a hero or monster grants Astral Momentum (+4% move speed per stack, max 8). Hold to aim, release to fire a piercing lance (range 16) dealing 50 + 25 per rank plus 85% of item power (AP)." },
+      { name: "Astral Lance", cost: 40, cooldown: 10, aim: "line", range: SKILLSHOT_RANGE, desc: "Passive: every lance hit on a hero or monster grants Astral Momentum (+1.5% move speed and +1.2 ability power per stack, max 50). Hold to aim, release to fire a piercing lance (range 16) dealing 38 + 20 per rank plus 75% of item power (AP)." },
       { name: "Gravity Snare", cost: 60, cooldown: 16, desc: "Draw an arcane circle (radius 5.5) around you. After 0.35s it detonates, damaging every enemy inside and stunning them for 2s." },
       { name: "Umbral Echo", cost: 50, cooldown: 18, desc: "Leave a Shadow Clone for 4s. Recast before it expires to blink back to it and gain 45% move speed for 2.5s." },
       { name: "Astral Collapse", cost: 100, cooldown: 80, desc: "Ultimate (levels 6 / 12 / 18). Detonate a radius 9 starburst for heavy AP-scaled damage and slow enemies for 2s." }
@@ -65,39 +70,136 @@ const CHAMPIONS = deepFreeze({
 });
 const CHAMPION_IDS = Object.freeze(Object.keys(CHAMPIONS));
 
-const ITEMS = deepFreeze({
-  vanguard: { name: "Vanguard Blade", code: "VB", color: "#60a5fa", price: 350, stats: { ad: 12, hp: 100 } },
-  recurve: { name: "Chrono Recurve", code: "CR", color: "#2dd4bf", price: 350, stats: { as: .2, ms: .5 } },
-  scepter: { name: "Aether Scepter", code: "AS", color: "#a78bfa", price: 400, stats: { ad: 15, mana: 150, regen: 5, ap: 50 } },
-  cleaver: { name: "Crimson Cleaver", code: "CC", color: "#f43f5e", price: 650, stats: { ad: 25, hp: 220, lifesteal: .1 } },
-  greaves: { name: "Phantom Greaves", code: "PG", color: "#a3e635", price: 500, stats: { ms: 1.2, as: .18 } },
-  infinity: { name: "Infinity Core", code: "IC", color: "#facc15", price: 900, stats: { ad: 40, crit: .2, ap: 80 } }
-});
-const ITEM_IDS = Object.freeze(Object.keys(ITEMS));
 const STAT_LABELS = deepFreeze({
   ad: ["Attack Damage"], hp: ["Max HP"], as: ["Attack Speed", true], ms: ["Move Speed"], mana: ["Max Mana"],
   regen: ["Mana Regen/s"], lifesteal: ["Lifesteal", true], crit: ["Crit Chance", true], ap: ["Ability Power"]
 });
-const describeItem = item => Object.entries(item.stats).map(([key, value]) => {
+
+// Offline fallback: the same 11 items that ship in items.json (5 Tier 1 components, 6 Tier 2 legendaries).
+const DEFAULT_ITEMS = deepFreeze({
+  riftsteel: { name: "Riftsteel Edge", code: "RE", icon: "sword", color: "#60a5fa", tier: 1, price: 350, buildsFrom: [], stats: { ad: 15, hp: 60 } },
+  starlight: { name: "Starlight Prism", code: "SP", icon: "prism", color: "#a78bfa", tier: 1, price: 400, buildsFrom: [], stats: { ap: 45, mana: 120 } },
+  pulsecoil: { name: "Pulse Coil", code: "PC", icon: "coil", color: "#2dd4bf", tier: 1, price: 350, buildsFrom: [], stats: { as: .2, mana: 60, regen: 2 } },
+  titancore: { name: "Titan Core", code: "TC", icon: "core", color: "#f43f5e", tier: 1, price: 450, buildsFrom: [], stats: { hp: 260 } },
+  drifttreads: { name: "Drift Treads", code: "DT", icon: "boots", color: "#a3e635", tier: 1, price: 300, buildsFrom: [], stats: { ms: 1 } },
+  bastion: {
+    name: "Bastion Greatsword", code: "BG", icon: "greatsword", color: "#38bdf8", tier: 2, price: 1100, buildsFrom: ["riftsteel", "titancore"],
+    stats: { ad: 35, hp: 320 }, passive: "Heavy Impact", passiveText: "Basic attacks deal +18 physical damage on hit."
+  },
+  astral: {
+    name: "Astral Conduit", code: "AC", icon: "staff", color: "#8b5cf6", tier: 2, price: 1250, buildsFrom: ["starlight", "pulsecoil"],
+    stats: { ap: 85, mana: 450, regen: 14 }, passive: "Astral Surge", passiveText: "Hitting a hero with an ability restores 25 mana and grants +15% move speed for 1.5s (4s cooldown)."
+  },
+  sanguine: {
+    name: "Sanguine Harvester", code: "SH", icon: "scythe", color: "#e11d48", tier: 2, price: 1150, buildsFrom: ["riftsteel", "pulsecoil"],
+    stats: { ad: 30, as: .15, lifesteal: .12 }, passive: "Siphon Rush", passiveText: "Fighting enemy heroes grants +2.0 move speed for 2s."
+  },
+  phase: {
+    name: "Phase Striders", code: "PS", icon: "wingboots", color: "#22d3ee", tier: 2, price: 900, buildsFrom: ["drifttreads", "pulsecoil"],
+    stats: { ms: 2, as: .25 }, passive: "Phase Bolt", passiveText: "Every 3rd basic attack fires a bolt dealing 35% AD physical damage."
+  },
+  sovereign: {
+    name: "Sovereign Crown", code: "SC", icon: "crown", color: "#facc15", tier: 2, price: 1300, buildsFrom: ["riftsteel", "starlight"],
+    stats: { ad: 45, crit: .25 }, passive: "Overlord", passiveText: "Critical strikes deal 215% damage."
+  },
+  nullfire: {
+    name: "Nullfire Reactor", code: "NR", icon: "reactor", color: "#c084fc", tier: 2, price: 1250, buildsFrom: ["starlight", "titancore"],
+    stats: { ap: 80, hp: 260, mana: 150 }, passive: "Nullburn", passiveText: "Abilities burn targets for 3% of their max health as magic damage over 2s."
+  }
+});
+let ITEMS = DEFAULT_ITEMS;
+let ITEM_IDS = Object.freeze(Object.keys(ITEMS));
+
+const cleanText = (value, max = 60) => String(value).replace(/[<>&"]/g, "").slice(0, max);
+
+// Validates items.json (or items received from the host) and returns a frozen item table, or null if nothing usable.
+const normalizeItems = raw => {
+  const source = raw && !Array.isArray(raw) && raw.items ? raw.items : raw;
+  const entries = Array.isArray(source) ? source.map(entry => [entry && entry.id, entry]) : Object.entries(source || {});
+  const clean = {};
+  for (const [id, entry] of entries) {
+    if (typeof id !== "string" || !/^[\w-]{1,32}$/.test(id) || !entry || typeof entry !== "object" || typeof entry.name !== "string") continue;
+    const price = Number(entry.price);
+    if (!Number.isFinite(price) || price < 0 || price > 10000 || !entry.stats || typeof entry.stats !== "object") continue;
+    const stats = {};
+    for (const key in STAT_LABELS) {
+      const value = Number(entry.stats[key]);
+      if (Number.isFinite(value) && value !== 0) stats[key] = value;
+    }
+    const buildsFrom = Array.isArray(entry.buildsFrom) ? entry.buildsFrom.filter(component => typeof component === "string").slice(0, 3) : [];
+    clean[id] = {
+      name: cleanText(entry.name), code: cleanText(entry.code || entry.name, 3).toUpperCase(),
+      icon: /^[a-z]{1,16}$/.test(entry.icon) ? entry.icon : "core",
+      color: /^#[0-9a-f]{6}$/i.test(entry.color) ? entry.color : "#9ca3af",
+      tier: Number(entry.tier) >= 2 || buildsFrom.length ? 2 : 1,
+      price, stats, buildsFrom,
+      passive: entry.passive ? cleanText(entry.passive) : "", passiveText: entry.passiveText ? cleanText(entry.passiveText, 200) : ""
+    };
+    if (Object.keys(clean).length >= 40) break;
+  }
+  for (const id in clean) clean[id].buildsFrom = clean[id].buildsFrom.filter(component => component !== id && clean[component]);
+  return Object.keys(clean).length ? deepFreeze(clean) : null;
+};
+
+const adoptItems = raw => {
+  const next = raw && normalizeItems(raw);
+  if (!next || JSON.stringify(next) === JSON.stringify(ITEMS)) return false;
+  ITEMS = next; ITEM_IDS = Object.freeze(Object.keys(next));
+  return true;
+};
+
+const loadItems = async () => {
+  try {
+    const response = await fetch(ITEMS_URL + Date.now(), { cache: "no-store" });
+    if (!response.ok) throw new Error("items.json " + response.status);
+    return normalizeItems(await response.json()) || DEFAULT_ITEMS;
+  } catch (error) { return DEFAULT_ITEMS; }
+};
+
+const describeStats = item => Object.entries(item.stats).filter(([key]) => STAT_LABELS[key]).map(([key, value]) => {
   const [label, percent] = STAT_LABELS[key];
   return `+${percent ? Math.round(value * 100) + "%" : value} ${label}`;
 });
+const recipeText = item => "Builds from: " + item.buildsFrom.map(id => ITEMS[id].name).join(" + ");
+const describeItem = item => [
+  ...describeStats(item),
+  ...(item.passive ? [`${item.passive}: ${item.passiveText}`] : []),
+  ...(item.buildsFrom.length ? [recipeText(item)] : [])
+];
 const itemTotals = ids => ids.reduce((total, id) => {
-  for (const key in total) total[key] += ITEMS[id].stats[key] || 0;
+  for (const key in total) total[key] += (ITEMS[id] && ITEMS[id].stats[key]) || 0;
   return total;
 }, { ad: 0, hp: 0, as: 0, ms: 0, mana: 0, regen: 0, lifesteal: 0, crit: 0, ap: 0 });
 
+// Net price of an item after crediting the components already owned, plus which owned components would be consumed.
+const craftPlan = (ownedIds, id) => {
+  const item = ITEMS[id], pool = [...ownedIds], used = [];
+  let cost = item.price;
+  for (const componentId of item.buildsFrom) {
+    const index = pool.indexOf(componentId);
+    if (index < 0 || !ITEMS[componentId]) continue;
+    pool.splice(index, 1); used.push(componentId); cost -= ITEMS[componentId].price;
+  }
+  return { cost: Math.max(0, cost), used };
+};
+const hasPassive = (hero, name) => !!hero.st && hero.st.items.some(id => ITEMS[id] && ITEMS[id].passive === name);
+
 const itemIconSvg = id => {
-  const c = ITEMS[id].color;
+  const item = ITEMS[id], c = item.color;
   const art = {
-    vanguard: `<g transform="rotate(45 32 32)"><path d="M32 3L38 38H26Z" fill="#e5e7eb" stroke="${c}" stroke-width="2" stroke-linejoin="round"/><path d="M32 7V37" stroke="#9ca3af" stroke-width="1.5"/><rect x="19" y="38" width="26" height="5" rx="2" fill="${c}"/><rect x="29" y="43" width="6" height="12" fill="#44273f"/><circle cx="32" cy="58" r="4" fill="${c}"/></g>`,
-    recurve: `<path d="M20 5Q58 32 20 59" fill="none" stroke="${c}" stroke-width="5" stroke-linecap="round"/><path d="M20 5V59" stroke="#e5e7eb" stroke-width="1.6"/><path d="M8 32H48" stroke="#d1d5db" stroke-width="2.5"/><path d="M54 32L44 27V37Z" fill="#e5e7eb"/><path d="M8 32l6-5M8 32l6 5" stroke="${c}" stroke-width="2" stroke-linecap="round"/>`,
-    scepter: `<g transform="rotate(35 32 32)"><rect x="29.5" y="20" width="5" height="42" rx="2" fill="#6d5a2a"/><rect x="25" y="30" width="14" height="3" rx="1.5" fill="${c}"/><path d="M32 22L21 13 24 3 32 10 40 3 43 13Z" fill="${c}"/><circle cx="32" cy="12" r="7" fill="url(#g)"/></g>`,
-    cleaver: `<g transform="rotate(-30 32 32)"><path d="M10 10H44Q56 10 56 22V36Q56 38 54 38H12Q10 38 10 36Z" fill="#d1d5db" stroke="${c}" stroke-width="2"/><path d="M12 34H54" stroke="${c}" stroke-width="3"/><circle cx="18" cy="20" r="3" fill="#0f0f17"/><rect x="28" y="38" width="8" height="18" rx="2" fill="#44273f"/><rect x="26" y="52" width="12" height="5" rx="2" fill="${c}"/></g>`,
-    greaves: `<path d="M18 6H38V30L54 38Q60 41 60 48V56H14V6Z" fill="${c}" stroke="#24263a" stroke-width="2" stroke-linejoin="round"/><rect x="14" y="52" width="46" height="6" rx="2" fill="#24263a"/><rect x="18" y="9" width="20" height="6" fill="#fff" opacity=".35"/><path d="M18 24L6 16 10 30Z" fill="#e5e7eb"/><path d="M18 36L4 30 10 42Z" fill="#e5e7eb" opacity=".8"/>`,
-    infinity: `<path d="M32 3L54 27L32 61L10 27Z" fill="url(#g)" stroke="#fef9c3" stroke-width="2" stroke-linejoin="round"/><path d="M10 27H54M32 3L22 27L32 61L42 27Z" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.5"/><path d="M32 32C38 24 46 24 46 32S38 40 32 32S26 24 18 32S26 40 32 32Z" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>`
+    sword: `<g transform="rotate(45 32 32)"><path d="M32 3L38 38H26Z" fill="#e5e7eb" stroke="${c}" stroke-width="2" stroke-linejoin="round"/><path d="M32 7V37" stroke="#9ca3af" stroke-width="1.5"/><rect x="19" y="38" width="26" height="5" rx="2" fill="${c}"/><rect x="29" y="43" width="6" height="12" fill="#44273f"/><circle cx="32" cy="58" r="4" fill="${c}"/></g>`,
+    prism: `<path d="M32 4L52 22L44 56H20L12 22Z" fill="url(#g)" stroke="#fff" stroke-opacity=".75" stroke-width="2" stroke-linejoin="round"/><path d="M12 22H52M32 4L25 22L32 56L39 22Z" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.4"/><path d="M50 8l2 5 5 2-5 2-2 5-2-5-5-2 5-2Z" fill="#fef9c3"/>`,
+    coil: `<g fill="none" stroke="${c}" stroke-width="4" stroke-linecap="round"><ellipse cx="32" cy="14" rx="17" ry="6"/><ellipse cx="32" cy="26" rx="17" ry="6"/><ellipse cx="32" cy="38" rx="17" ry="6"/><ellipse cx="32" cy="50" rx="17" ry="6"/></g><path d="M37 8L24 33H34L27 57L44 28H34Z" fill="#fef9c3" stroke="#24263a" stroke-width="1.5" stroke-linejoin="round"/>`,
+    core: `<path d="M32 4L54 16V42L32 60L10 42V16Z" fill="#24263a" stroke="${c}" stroke-width="3" stroke-linejoin="round"/><path d="M32 4V20M54 16L42 24M10 16L22 24M32 60V44M54 42L42 36M10 42L22 36" stroke="${c}" stroke-width="2"/><circle cx="32" cy="32" r="12" fill="url(#g)"/><circle cx="32" cy="32" r="4" fill="#fff" opacity=".85"/>`,
+    boots: `<path d="M18 6H38V30L54 38Q60 41 60 48V56H14V6Z" fill="${c}" stroke="#24263a" stroke-width="2" stroke-linejoin="round"/><rect x="14" y="52" width="46" height="6" rx="2" fill="#24263a"/><rect x="18" y="9" width="20" height="6" fill="#fff" opacity=".35"/><path d="M18 24L6 16 10 30Z" fill="#e5e7eb"/>`,
+    greatsword: `<g transform="rotate(45 32 32)"><path d="M32 -2L43 36H21Z" fill="#e5e7eb" stroke="${c}" stroke-width="2.4" stroke-linejoin="round"/><path d="M32 4V34" stroke="#9ca3af" stroke-width="2"/><rect x="12" y="36" width="40" height="6" rx="3" fill="${c}"/><rect x="29" y="42" width="6" height="14" fill="#44273f"/><circle cx="32" cy="59" r="4.5" fill="${c}"/></g>`,
+    staff: `<g transform="rotate(35 32 32)"><rect x="29.5" y="20" width="5" height="42" rx="2" fill="#6d5a2a"/><rect x="25" y="30" width="14" height="3" rx="1.5" fill="${c}"/><path d="M32 22L21 13 24 3 32 10 40 3 43 13Z" fill="${c}"/><circle cx="32" cy="12" r="7" fill="url(#g)"/></g>`,
+    scythe: `<path d="M18 60L40 8" stroke="#6d5a2a" stroke-width="5" stroke-linecap="round"/><path d="M40 8Q64 10 58 36Q54 20 36 19Z" fill="#e5e7eb" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"/><path d="M26 44L34 46" stroke="${c}" stroke-width="3" stroke-linecap="round"/>`,
+    wingboots: `<path d="M22 10H40V32L55 39Q60 42 60 48V56H17V10Z" fill="${c}" stroke="#24263a" stroke-width="2" stroke-linejoin="round"/><rect x="17" y="52" width="43" height="6" rx="2" fill="#24263a"/><path d="M22 16L3 6 8 22 2 28 10 32 6 40 22 36Z" fill="#f9fafb" stroke="#9ca3af" stroke-width="1.4" stroke-linejoin="round"/>`,
+    crown: `<path d="M8 50L12 20L24 34L32 12L40 34L52 20L56 50Z" fill="url(#g)" stroke="#fef9c3" stroke-width="2" stroke-linejoin="round"/><rect x="8" y="50" width="48" height="7" rx="2" fill="${c}" stroke="#fef9c3" stroke-width="1.5"/><circle cx="12" cy="18" r="3.2" fill="#fff"/><circle cx="32" cy="9" r="3.2" fill="#fff"/><circle cx="52" cy="18" r="3.2" fill="#fff"/><circle cx="32" cy="40" r="4" fill="#ef4444" stroke="#fff" stroke-width="1.2"/>`,
+    reactor: `<circle cx="32" cy="32" r="23" fill="#24263a" stroke="${c}" stroke-width="3"/><circle cx="32" cy="32" r="15" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="5 4"/><circle cx="32" cy="32" r="10" fill="url(#g)"/><path d="M32 4V16M32 48V60M4 32H16M48 32H60" stroke="${c}" stroke-width="3.5" stroke-linecap="round"/><circle cx="32" cy="32" r="4" fill="#fff"/>`
   };
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><radialGradient id="g" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="${c}"/></radialGradient></defs>${art[id]}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><radialGradient id="g" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="${c}"/></radialGradient></defs>${art[item.icon] || art.core}</svg>`;
 };
 const itemIconUri = id => "data:image/svg+xml;utf8," + encodeURIComponent(itemIconSvg(id));
 
@@ -152,7 +254,7 @@ class Stats {
   restore() { this.#hp = this.#maxHp; this.#mana = this.#maxMana; }
   useMana(n) { if (this.#mana < n) return false; this.#mana -= n; return true; }
   tick(dt) {
-    this.#mana = Math.min(this.#maxMana, this.#mana + this.#manaRegen * dt); this.heal(4 * dt);
+    this.#mana = Math.min(this.#maxMana, this.#mana + this.#manaRegen * 0.45 * dt); this.heal(4 * dt);
     for (let i = 0; i < 4; i++) this.#cooldowns[i] = Math.max(0, this.#cooldowns[i] - dt);
   }
   gain(g) { this.#gold += g; }
@@ -174,15 +276,22 @@ class Stats {
     if (i === 3 && this.#ultPoints > 0 && this.#ranks[3] < 3) { this.#ultPoints--; this.#ranks[3]++; return true; }
     return false;
   }
+  #applyDelta(delta) {
+    this.#attackDamage += delta.ad; this.#attackSpeed += delta.as; this.#moveSpeed += delta.ms; this.#manaRegen += delta.regen;
+    this.#lifesteal += delta.lifesteal; this.#critChance += delta.crit; this.#abilityPower += delta.ap;
+    this.#maxHp += delta.hp; this.#hp = Math.min(this.#maxHp, Math.max(1, this.#hp + delta.hp));
+    this.#maxMana += delta.mana; this.#mana = Math.min(this.#maxMana, Math.max(0, this.#mana + delta.mana));
+  }
   buy(id) {
     if (typeof id !== "string" || !ITEM_IDS.includes(id)) return false;
-    const item = ITEMS[id];
-    if (this.#gold < item.price || this.#items.length >= MAX_ITEMS) return false;
-    this.#gold -= item.price; this.#items.push(id);
-    const { ad = 0, hp = 0, as = 0, ms = 0, mana = 0, regen = 0, lifesteal = 0, crit = 0, ap = 0 } = item.stats;
-    this.#attackDamage += ad; this.#maxHp += hp; this.#hp += hp; this.#attackSpeed += as; this.#moveSpeed += ms;
-    this.#maxMana += mana; this.#mana += mana; this.#manaRegen += regen; this.#lifesteal += lifesteal; this.#critChance += crit;
-    this.#abilityPower += ap;
+    const { cost, used } = craftPlan(this.#items, id);
+    if (this.#gold < cost || this.#items.length - used.length >= MAX_ITEMS) return false;
+    const delta = itemTotals([id]), removed = itemTotals(used);
+    for (const key in delta) delta[key] -= removed[key];
+    this.#gold -= cost;
+    for (const componentId of used) this.#items.splice(this.#items.indexOf(componentId), 1);
+    this.#items.push(id);
+    this.#applyDelta(delta);
     return true;
   }
   valid() {
@@ -218,7 +327,8 @@ function createStatsView(initial) {
   return Object.freeze(view);
 }
 
-const start = () => {
+const start = items => {
+  ITEMS = items; ITEM_IDS = Object.freeze(Object.keys(items));
   const css = document.createElement("style");
   css.textContent = `
   #a-ui{position:fixed;inset:0;font:14px system-ui,sans-serif;color:#e5e7eb;user-select:none;z-index:10}
@@ -262,11 +372,13 @@ const start = () => {
   #a-shop{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:none;pointer-events:auto;max-height:calc(100% - 60px);max-width:calc(100% - 24px);overflow:auto;z-index:6;padding:14px 16px;box-shadow:0 0 40px #000c,0 0 26px #8b5cf655}
   .a-shophead{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:14px;color:#c4b5fd}
   .a-shophead span{font-size:11px;color:#9ca3af;flex:1}
-  .a-shopgrid{display:grid;grid-template-columns:repeat(3,190px);gap:10px;margin-top:10px}
+  .a-tier{margin:12px 0 0;font-size:11px;letter-spacing:2px;color:#a78bfa}
+  .a-shopgrid{display:grid;grid-template-columns:repeat(3,210px);gap:10px;margin-top:8px}
   #a-ui #a-shop .a-shopgrid button{display:flex;gap:10px;align-items:center;min-width:0;padding:8px 10px;text-align:left;font-size:11px;line-height:1.5}
   #a-ui #a-shop button.off{opacity:.45}
   #a-shop button img{width:52px;height:52px;flex:none;pointer-events:none}
   #a-shop button b{display:block;font-size:12px} #a-shop button em{display:block;font-style:normal;color:#facc15;margin-bottom:2px}
+  #a-shop .a-passive{display:block;color:#fcd34d;margin-top:3px} #a-shop .a-recipe{display:block;color:#9ca3af;margin-top:2px}
   #a-ui #a-shop #a-shopx{min-width:0;width:28px;height:28px;padding:0;font-size:20px;line-height:1}
   #a-hud #a-tip{position:absolute;display:none;transform:translateX(-50%);width:max-content;max-width:250px;font-size:12px;line-height:1.4;white-space:pre-line;z-index:7}
   .a-f{position:absolute;font-weight:bold;text-shadow:0 0 3px #000;transform:translate(-50%,-50%)}`;
@@ -362,7 +474,7 @@ const start = () => {
         else if (entry.human) entry.champion = picks.has(i) ? picks.get(i).champion : CHAMPION_IDS[Math.random() * CHAMPION_IDS.length | 0];
         else entry.champion = CHAMPION_IDS[(offset + botIndex++) % CHAMPION_IDS.length];
       });
-      net.guests.forEach((conn, i) => { if (conn.open) conn.send({ type: "start", roster, you: i + 1 }); });
+      net.guests.forEach((conn, i) => { if (conn.open) conn.send({ type: "start", roster, you: i + 1, items: ITEMS }); });
       runGame({ roster, you });
     };
     const tick = () => {
@@ -449,7 +561,7 @@ const start = () => {
           if (data && data.type === "select") {
             if (!net.started) { net.started = true; championSelect(data); }
           } else if (data && data.type === "start") {
-            if (!net.inGame) { net.started = true; runGame(data); }
+            if (!net.inGame) { adoptItems(data.items); net.started = true; runGame(data); }
           } else if (net.onData) net.onData(data, conn);
         });
         conn.on("close", () => {
@@ -672,7 +784,8 @@ const start = () => {
     const onPad = hero => Math.hypot(hero.x - pads[hero.team].x, hero.z - pads[hero.team].z) < FOUNTAIN_RADIUS;
 
     let units = [], projectiles = [], zones = [], over = false, winnerTeam = null, time = 0, waveTimer = FIRST_WAVE, wave = 0, locked = false;
-    let nextId = 1, shake = 0, player = null, eventQueue = [], bannerTimer = 0;
+    let nextId = 1, shake = 0, player = null, eventQueue = [], bannerTimer = 0, snapshotCount = 0;
+    let bannerQueue = [], bannerBusy = false, bannerShownAt = 0;
     const unitById = new Map(), camps = [], heroes = [], cores = [];
     const fx = [], floats = [], particles = [], ghosts = [];
 
@@ -730,11 +843,22 @@ const start = () => {
       }, delay));
       beep(65.4, 2, "sine", .35);
     }
-    function showAnnouncement(text, color) {
-      bannerEl.textContent = text; bannerEl.style.color = color;
+    // Banners are queued so back-to-back hero kills and tower kills never overwrite each other.
+    function nextBanner() {
+      const banner = bannerQueue.shift();
+      clearTimeout(bannerTimer);
+      if (!banner) { bannerBusy = false; bannerEl.classList.remove("show"); return; }
+      bannerBusy = true; bannerShownAt = performance.now();
+      bannerEl.textContent = banner.text; bannerEl.style.color = banner.color;
       bannerEl.classList.remove("show"); void bannerEl.offsetWidth; bannerEl.classList.add("show");
       chime();
-      clearTimeout(bannerTimer); bannerTimer = setTimeout(() => bannerEl.classList.remove("show"), ANNOUNCE_MS);
+      bannerTimer = setTimeout(nextBanner, bannerQueue.length ? ANNOUNCE_QUEUED_MS : ANNOUNCE_MS);
+    }
+    function showAnnouncement(text, color) {
+      if (bannerQueue.length < 8) bannerQueue.push({ text, color });
+      if (!bannerBusy) { nextBanner(); return; }
+      clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(nextBanner, Math.max(0, ANNOUNCE_QUEUED_MS - (performance.now() - bannerShownAt)));
     }
 
     const effects = {
@@ -1012,7 +1136,7 @@ const start = () => {
         id: id === null ? nextId++ : id, kind, team, x, z, prevX: x, prevZ: z, netX: x, netZ: z, facing, vel: 0, stride: Math.random() * 6,
         r: 1, maxHp: props.hp || 1, hp: props.hp || 1, dmg: 0, range: 0, cd: 0, rate: 1, speed: 0, slow: 0, knifeSlow: 0, stun: 0,
         marks: {}, markTime: 0, markMesh: null, stunMesh: null, shieldMesh: null, cleave: 0, spin: 0, dashFx: 0,
-        kick: 0, aim: 0, flash: 0, flashing: false, aimId: 0, root, ...visual, ...props
+        kick: 0, aim: 0, flash: 0, flashing: false, aimId: 0, burn: null, lateral: 0, root, ...visual, ...props
       };
       if (kind === "tower") {
         unit.ringMesh = flatRing(scene, unit.range - .25, unit.range, glowMaterial(colorOf(team), .22), .2, 64);
@@ -1115,7 +1239,21 @@ const start = () => {
       projectiles.push(projectile); return projectile;
     }
 
-    function hurt(target, amount, source, crit = false) {
+    // Item passives and combat triggers that fire whenever a hero damages something.
+    function heroHitEffects(source, target, ability) {
+      if (target.kind === "hero" && target.team !== source.team) {
+        for (const hero of [source, target]) if (hasPassive(hero, "Siphon Rush")) hero.b.rush = RUSH_TIME;
+        if (ability && hasPassive(source, "Astral Surge") && source.surgeCd <= 0) {
+          source.surgeCd = SURGE_COOLDOWN; source.b.surge = SURGE_TIME; source.st.gainMana(SURGE_MANA);
+          emit("ring", source.x, source.z, 3, 0x8b5cf6, .4);
+        }
+      }
+      if (ability && !isStructure(target) && hasPassive(source, "Nullburn")) {
+        target.burn = { left: BURN_TIME, tick: BURN_TICK, damage: maxOf(target) * BURN_RATIO * BURN_TICK / BURN_TIME, source };
+      }
+    }
+
+    function hurt(target, amount, source, crit = false, ability = false) {
       if (target.dead || over || !open(target)) return 0;
       const dealt = Math.min(amount, hpOf(target));
       if (target.st) target.st.hit(amount); else target.hp -= amount;
@@ -1124,6 +1262,7 @@ const start = () => {
       if (source && source.b && source.b.ult > 0) source.st.heal(amount * .5);
       if (source && !source.dead && target.marks[source.id] > 0) source.st.heal(dealt * MARK_HEAL);
       emit("damage", target.id, source ? source.id : 0, amount, crit, target.x, target.z, colorOf(target.team));
+      if (source && source.kind === "hero" && !source.dead) heroHitEffects(source, target, ability);
       if (hpOf(target) <= 0) kill(target, source);
       return dealt;
     }
@@ -1140,6 +1279,16 @@ const start = () => {
       hero.b.charge = 0; hero.st.setCd(2, hero.chargeCooldown);
     }
 
+    function announceHeroKill(target, source) {
+      const victim = CHAMPIONS[target.champion].name.toUpperCase();
+      if (source && source.kind === "hero" && source.team !== target.team) {
+        const count = time - source.streak.last <= MULTI_KILL_WINDOW ? source.streak.count + 1 : 1;
+        source.streak = { count, last: time };
+        const suffix = count === 2 ? " DOUBLE KILL!" : count === 3 ? " TRIPLE KILL!" : count >= 4 ? " QUADRA KILL!" : "";
+        emit("announce", `${CHAMPIONS[source.champion].name.toUpperCase()} SLAIN ${victim}!${suffix}`, colorOf(source.team));
+      } else emit("announce", `${victim} HAS BEEN EXECUTED!`, colorOf(1 - target.team));
+    }
+
     function kill(target, source) {
       target.dead = true;
       const color = colorOf(target.team);
@@ -1150,10 +1299,11 @@ const start = () => {
       } else emit("burst", target.x, 1, target.z, color, 12, 7);
       if (target.kind === "hero") {
         emit("shake", .5); target.deaths++; target.respawn = 5 + target.st.level * 1.5;
+        announceHeroKill(target, source);
         target.root.visible = false; target.target = null; target.moveTo = null; target.recall = 0;
         target.dash = null; target.b.edge = 0; endDashCharge(target);
         if (target.b.echo > 0) { target.b.echo = 0; target.st.setCd(2, target.echoCooldown); }
-        target.b.blink = 0; target.stun = 0;
+        target.b.blink = 0; target.b.surge = 0; target.b.rush = 0; target.stun = 0; target.burn = null;
         target.marks = {}; target.markTime = 0; target.slow = 0; target.knifeSlow = 0;
         emit("sound", 200, .4, "sawtooth", .2, -150);
       }
@@ -1221,10 +1371,37 @@ const start = () => {
           const ranged = i >= 3;
           spawn("minion", team, startX - side * forward, lane * laneZ(startX) + sideways, {
             hp: 280 + wave * 10, dmg: ranged ? 20 : 16, range: ranged ? 8 : 2.2, melee: !ranged, ranged,
-            rate: .9, speed: 6, r: .8, path: routes[lane][team], wp: 0, scan: 0, focus: null
+            rate: .9, speed: 6, r: .8, path: routes[lane][team], wp: 0, scan: 0, focus: null, lateral: sideways * 1.6
           });
         });
       }
+    }
+
+    // Aim point shifted sideways so allied minions approach from different angles; the shift fades out near the goal.
+    function flankPoint(unit, tx, tz, scale) {
+      const dx = tx - unit.x, dz = tz - unit.z, length = Math.hypot(dx, dz) || 1;
+      const offset = unit.lateral * scale * Math.min(1, length / 8);
+      return { x: tx - dz / length * offset, z: tz + dx / length * offset };
+    }
+
+    // Soft push away from nearby allied minions, mostly sideways, so a wave spreads across the lane instead of stacking.
+    function spreadOut(unit, dt) {
+      let pushX = 0, pushZ = 0;
+      for (const other of units) {
+        if (other === unit || other.kind !== "minion" || other.team !== unit.team || other.dead) continue;
+        let dx = unit.x - other.x, dz = unit.z - other.z, gap = Math.hypot(dx, dz);
+        if (gap >= MINION_SPACING) continue;
+        if (gap < .01) { dx = unit.id % 2 ? 1 : -1; dz = 0; gap = 1; }
+        const weight = (MINION_SPACING - gap) / MINION_SPACING;
+        pushX += dx / gap * weight; pushZ += dz / gap * weight;
+      }
+      if (!pushX && !pushZ) return;
+      const forwardX = Math.sin(unit.facing), forwardZ = Math.cos(unit.facing), sideX = forwardZ, sideZ = -forwardX;
+      const across = pushX * sideX + pushZ * sideZ, along = (pushX * forwardX + pushZ * forwardZ) * .35;
+      const moveX = sideX * across + forwardX * along, moveZ = sideZ * across + forwardZ * along;
+      const magnitude = Math.hypot(moveX, moveZ) || 1, strength = Math.min(1, magnitude) / magnitude * unit.speed * .6 * dt;
+      unit.x += moveX * strength; unit.z += moveZ * strength;
+      keepInArena(unit);
     }
 
     function minionStep(unit, dt) {
@@ -1238,15 +1415,20 @@ const start = () => {
       }
       unit.focus = foe;
       if (foe) {
-        if (dist(unit, foe) - foe.r > unit.range) moveToward(unit, foe.x, foe.z, speed, dt);
-        else if (unit.cd <= 0) attack(unit, foe);
+        if (dist(unit, foe) - foe.r > unit.range) {
+          const approach = flankPoint(unit, foe.x, foe.z, unit.ranged ? .5 : 1);
+          moveToward(unit, approach.x, approach.z, speed, dt);
+        } else if (unit.cd <= 0) attack(unit, foe);
+        spreadOut(unit, dt);
         return;
       }
       const direction = unit.team === 0 ? 1 : -1, last = unit.path.length - 1;
       while (unit.wp < last && (unit.path[unit.wp].x - unit.x) * direction <= 1.5) unit.wp++;
       let goal = unit.path[unit.wp];
       if (unit.wp === last) goal = nextStructure(1 - unit.team, unit) || goal;
-      moveToward(unit, goal.x, goal.z, speed, dt);
+      const approach = flankPoint(unit, goal.x, goal.z, 1);
+      moveToward(unit, approach.x, approach.z, speed, dt);
+      spreadOut(unit, dt);
     }
 
     function createHeroVisuals(hero) {
@@ -1278,11 +1460,11 @@ const start = () => {
       const hero = spawn("hero", entry.team, side * FOUNTAIN_X, offsetZ, {
         r: 1, champion, range: kit.range, st: new Stats(champion), isBot: !entry.human, lane: entry.lane, kills: 0, deaths: 0, cs: 0, respawn: 0,
         melee: kit.melee, recall: 0, rate: 1, dmg: 0, target: null, targetId: 0, moveTo: null, retreat: false, input: { x: 0, z: 0 },
-        dash: null, chargeCooldown: 0, echoCooldown: 0, wantedItem: null
+        dash: null, chargeCooldown: 0, echoCooldown: 0, wantedItem: null, surgeCd: 0, phaseCount: 0, streak: { count: 0, last: -999 }
       });
       hero.b = {
         as: 0, asM: 0, ms: 0, msM: 0, ult: 0, ultAs: 0, ultMs: 0, ad: 0, edge: 0, edgeRank: 0, charge: 0,
-        momentum: 0, echo: 0, echoX: 0, echoZ: 0, blink: 0
+        momentum: 0, echo: 0, echoX: 0, echoZ: 0, blink: 0, surge: 0, rush: 0
       };
       hero.pad = { t: 0, hp: 0, mp: 0 };
       hero.st.upgrade(entry.human && champion !== "lyra" ? 2 : 0);
@@ -1295,12 +1477,16 @@ const start = () => {
 
     const recastTime = hero => (hero.champion === "lyra" ? hero.b.echo : hero.champion === "kaelen" ? hero.b.charge : 0);
     const attackSpeedOf = hero => hero.st.as * (1 + (hero.b.as > 0 ? hero.b.asM : 0) + (hero.b.ult > 0 ? hero.b.ultAs : 0));
-    const moveSpeedOf = hero => hero.st.ms * (1 + (hero.b.ms > 0 ? hero.b.msM * hero.b.ms / 3 : 0) + (hero.b.ult > 0 ? hero.b.ultMs : 0)
-      + (hero.b.blink > 0 ? ECHO_SPEED : 0) + hero.b.momentum * MOMENTUM_SPEED) * slowFactor(hero);
+    const moveSpeedOf = hero => {
+      const multiplier = 1 + (hero.b.ms > 0 ? hero.b.msM * hero.b.ms / 3 : 0) + (hero.b.ult > 0 ? hero.b.ultMs : 0)
+        + (hero.b.blink > 0 ? ECHO_SPEED : 0) + hero.b.momentum * MOMENTUM_SPEED + (hero.b.surge > 0 ? SURGE_SPEED : 0);
+      return (hero.st.ms * multiplier + (hero.b.rush > 0 ? RUSH_SPEED : 0)) * slowFactor(hero);
+    };
+    const apOf = hero => hero.st.ap + hero.b.momentum * MOMENTUM_AP;
 
     function boltImpact(bolt, target) {
       const hero = bolt.src;
-      hurt(target, bolt.dmg, hero);
+      hurt(target, bolt.dmg, hero, false, true);
       applyStun(target, STUN_TIME);
       if (!hero.dead) {
         hero.b.as = 5; hero.b.asM = .4 + .15 * (bolt.rank - 1);
@@ -1362,7 +1548,7 @@ const start = () => {
         for (const enemy of units) {
           if (!hostile(hero, enemy) || !open(enemy) || dist(hero, enemy) - enemy.r > TEMPEST_RADIUS) continue;
           if (!isStructure(enemy)) struck++;
-          hurt(enemy, damage, hero);
+          hurt(enemy, damage, hero, false, true);
         }
         hero.st.heal(struck * TEMPEST_HEAL[rank]);
         emit("spin", hero.id); emit("tempest", hero.x, hero.z, TEMPEST_RADIUS); emit("shake", .9);
@@ -1373,7 +1559,7 @@ const start = () => {
     const lyraCasts = [
       (hero, rank, tx, tz) => {
         const aim = aimDirection(hero, tx, tz), angle = Math.atan2(aim.x, aim.z);
-        const lance = { id: nextId++, lance: true, x: hero.x, y: 1.8, z: hero.z, dx: aim.x, dz: aim.z, angle, left: SKILLSHOT_RANGE, speed: LANCE_SPEED, src: hero, color: 0x67e8f9, size: .45, dmg: 50 + 25 * rank + LANCE_AP_RATIO * hero.st.ap, hits: new Set() };
+        const lance = { id: nextId++, lance: true, x: hero.x, y: 1.8, z: hero.z, dx: aim.x, dz: aim.z, angle, left: SKILLSHOT_RANGE, speed: LANCE_SPEED, src: hero, color: 0x67e8f9, size: .45, dmg: 38 + 20 * rank + LANCE_AP_RATIO * apOf(hero), hits: new Set() };
         lance.mesh = createShotMesh(lance.color, lance.size, 3, angle); lance.mesh.position.set(lance.x, lance.y, lance.z); projectiles.push(lance);
         hero.facing = angle; emit("swing", hero.id); emit("sound", 620, .25, "sine", .15, 500);
       },
@@ -1394,10 +1580,10 @@ const start = () => {
         emit("ring", hero.x, hero.z, 3, 0x7c3aed, .5); emit("burst", hero.x, 1.5, hero.z, 0x7c3aed, 16, 8); emit("sound", 300, .3, "sine", .15, -120);
       },
       (hero, rank) => {
-        const damage = 100 + 90 * rank + hero.st.ap;
+        const damage = 100 + 90 * rank + apOf(hero);
         for (const enemy of units) {
           if (!hostile(hero, enemy) || !open(enemy) || dist(hero, enemy) - enemy.r > NOVA_RADIUS) continue;
-          hurt(enemy, damage, hero);
+          hurt(enemy, damage, hero, false, true);
           if (!enemy.dead && !isStructure(enemy)) enemy.slow = 2;
         }
         emit("nova", hero.x, hero.z, NOVA_RADIUS); emit("shake", .8); emit("sound", 150, .7, "sawtooth", .22, 450);
@@ -1423,7 +1609,7 @@ const start = () => {
         if (segmentDistance(enemy, fromX, fromZ, hero.x, hero.z) > enemy.r + DASH_WIDTH) continue;
         dash.hits.add(enemy);
         emit("slash", fromX, fromZ, enemy.x, enemy.z, 0xff1744);
-        hurt(enemy, dash.damage, hero);
+        hurt(enemy, dash.damage, hero, false, true);
         if (dash.canReset && !isStructure(enemy)) {
           dash.canReset = false; hero.b.charge = DASH_CHARGE_TIME; hero.chargeCooldown = dash.cooldown; hero.st.setCd(2, 0);
         }
@@ -1472,10 +1658,10 @@ const start = () => {
     }
 
     function snareBurst(zone) {
-      const hero = zone.src, damage = 60 + 35 * zone.rank + SNARE_AP_RATIO * hero.st.ap;
+      const hero = zone.src, damage = 48 + 28 * zone.rank + SNARE_AP_RATIO * apOf(hero);
       for (const enemy of units) {
         if (!hostile(hero, enemy) || !open(enemy) || Math.hypot(enemy.x - zone.x, enemy.z - zone.z) > zone.r + enemy.r * .5) continue;
-        hurt(enemy, damage, hero);
+        hurt(enemy, damage, hero, false, true);
         applyStun(enemy, STUN_TIME);
       }
       emit("ring", zone.x, zone.z, zone.r, 0xc4b5fd, .5); emit("burst", zone.x, 1.2, zone.z, 0x8b5cf6, 26, 12);
@@ -1498,8 +1684,14 @@ const start = () => {
       if (empowered) {
         const rank = hero.b.edgeRank;
         damage = damage * (1.85 + .12 * (rank - 1)) + 15 + 12 * rank; hero.b.edge = 0;
-      } else if (crit) damage *= CRIT_MULTIPLIER;
+      } else if (crit) damage *= hasPassive(hero, "Overlord") ? OVERLORD_CRIT : CRIT_MULTIPLIER;
+      if (hasPassive(hero, "Heavy Impact")) damage += HEAVY_IMPACT_DAMAGE;
       hero.cd = 1 / attackSpeedOf(hero); faceToward(hero, target.x, target.z); emit("swing", hero.id);
+      const phaseBolt = () => {
+        if (!hasPassive(hero, "Phase Bolt") || ++hero.phaseCount % 3) return;
+        shoot(hero, target, stats.ad * PHASE_BOLT_RATIO, 0x22d3ee, false, 46);
+        emit("sound", 900, .06, "triangle", .08, -300);
+      };
       if (hero.melee) {
         if (empowered) {
           emit("cleave", hero.id); emit("arc", hero.x, hero.z, hero.facing, 5.2, 0xff1744, .4, .18);
@@ -1509,6 +1701,7 @@ const start = () => {
           emit("sound", crit ? 430 : 260, .08, "sawtooth", .09, -140);
         }
         applyLifesteal(hero, hurt(target, damage, hero, crit)); stats.gainMana(AUTO_MANA);
+        phaseBolt();
         return;
       }
       const shotColor = hero.champion === "lyra" ? 0x67e8f9 : hero.b.as > 0 ? 0xe879f9 : 0xa78bfa;
@@ -1516,6 +1709,7 @@ const start = () => {
       main.refund = AUTO_MANA; main.basic = true;
       if (hero.b.as > 0) shoot(hero, target, damage * .3, 0xf0abfc, false, 40).basic = true;
       emit("sound", crit ? 700 : 520, .06, "square", .08, -200);
+      phaseBolt();
     }
 
     function botCast(hero, foe, distance) {
@@ -1624,7 +1818,8 @@ const start = () => {
         return;
       }
       stats.tick(dt);
-      for (const key of ["as", "ms", "ult", "ad", "edge", "blink"]) hero.b[key] = Math.max(0, hero.b[key] - dt);
+      for (const key of ["as", "ms", "ult", "ad", "edge", "blink", "surge", "rush"]) hero.b[key] = Math.max(0, hero.b[key] - dt);
+      hero.surgeCd = Math.max(0, hero.surgeCd - dt);
       if (hero.b.charge > 0) {
         if (hero.b.charge <= dt) endDashCharge(hero); else hero.b.charge -= dt;
       }
@@ -1758,24 +1953,20 @@ const start = () => {
     const hud = document.createElement("div"); hud.id = "a-hud"; ui.appendChild(hud);
     const abilityMarkup = playerKit.abilities.map((ability, i) =>
       `<div class=a-slot><button class=plus>+</button><div class=a-ab data-i=${i}><span class=cost>${ability.cost}</span><span class=k></span><span class=pips></span><div class=cd></div><span class=badge></span></div></div>`).join("");
-    const shopMarkup = ITEM_IDS.map(id => {
-      const item = ITEMS[id];
-      return `<button data-b=${id}><img src="${itemIconUri(id)}" alt="" draggable="false"><span><b style="color:${item.color}">${item.name}</b><em>${item.price}g</em>${describeItem(item).join("<br>")}</span></button>`;
-    }).join("");
     hud.innerHTML = `<div id=a-top class=p></div><div id=a-announce></div>
       <div id=a-bot><div class=p><div style="font-size:18px;color:#c4b5fd">LV <b id=lv>1</b> <span style="font-size:13px">${playerKit.name}</span></div><div class=a-bar><i id=hpb style="background:#22c55e"></i><span id=hpt></span></div><div class=a-bar><i id=mpb style="background:#3b82f6"></i><span id=mpt></span></div><div class=a-bar style="height:8px"><i id=xpb style="background:#a855f7"></i></div><div id=kda></div><div id=gold style="color:#facc15"></div></div>
       <div id=a-abilities>${abilityMarkup}</div><div id=a-items class=p>${"<div class=a-item></div>".repeat(MAX_ITEMS)}<button id=a-shopbtn>SHOP [${binds.recall.toUpperCase()}]</button></div></div>
       <canvas id=a-mm width=200 height=120></canvas>
-      <div id=a-shop class=p><div class=a-shophead><b>SHOP</b><span>fountain only, ${binds.recall.toUpperCase()} or Esc closes</span><button id=a-shopx>×</button></div><div class=a-shopgrid>${shopMarkup}</div></div>
+      <div id=a-shop class=p><div class=a-shophead><b>SHOP</b><span>fountain only, ${binds.recall.toUpperCase()} or Esc closes</span><button id=a-shopx>×</button></div><div id=a-shopbody></div></div>
       <div id=a-tip class=p></div>`;
     const barCanvas = document.createElement("canvas");
     barCanvas.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
     hud.insertBefore(barCanvas, hud.firstChild);
     const barCtx = barCanvas.getContext("2d"), barVector = new THREE.Vector3();
     const $h = selector => hud.querySelector(selector);
-    const shopEl = $h("#a-shop"), minimap = $h("#a-mm"), miniCtx = minimap.getContext("2d"), tooltip = $h("#a-tip"), bannerEl = $h("#a-announce");
+    const shopEl = $h("#a-shop"), shopBody = $h("#a-shopbody"), minimap = $h("#a-mm"), miniCtx = minimap.getContext("2d"), tooltip = $h("#a-tip"), bannerEl = $h("#a-announce");
     const abilitySlots = [...hud.querySelectorAll(".a-slot")], itemSlots = [...hud.querySelectorAll(".a-item")];
-    const shopButtons = [...shopEl.querySelectorAll("button[data-b]")];
+    let shopButtons = [];
     const openShop = () => { if (!player.dead && onPad(player)) shopEl.style.display = "block"; };
     const closeShop = () => { shopEl.style.display = "none"; };
     $h("#a-shopx").onclick = e => { e.currentTarget.blur(); closeShop(); };
@@ -1805,14 +1996,30 @@ const start = () => {
       const item = ITEMS[player.st.items[i]];
       return item ? `${item.name}\n${describeItem(item).join("\n")}` : "Empty item slot";
     }));
-    shopButtons.forEach(button => {
-      button.onclick = () => {
-        button.blur();
-        const item = button.dataset.b;
-        if (player.st.gold >= ITEMS[item].price && player.st.items.length < MAX_ITEMS && onPad(player) && !player.dead) beep(700, .1, "triangle");
-        issue({ name: "buy", item });
-      };
-    });
+
+    const shopButtonMarkup = id => {
+      const item = ITEMS[id];
+      const passive = item.passive ? `<span class=a-passive>${item.passive}: ${item.passiveText}</span>` : "";
+      const recipe = item.buildsFrom.length ? `<span class=a-recipe>${recipeText(item)}</span>` : "";
+      return `<button data-b="${id}"><img src="${itemIconUri(id)}" alt="" draggable="false"><span><b style="color:${item.color}">${item.name}</b><em>${item.price}g</em>${describeStats(item).join("<br>")}${passive}${recipe}</span></button>`;
+    };
+    // Tier 1 components first, then the Tier 2 legendaries that are crafted from them.
+    function rebuildShop() {
+      shopBody.innerHTML = [[1, "TIER 1 · COMPONENTS"], [2, "TIER 2 · LEGENDARY ITEMS"]].map(([tier, title]) => {
+        const ids = ITEM_IDS.filter(id => ITEMS[id].tier === tier);
+        return ids.length ? `<div class=a-tier>${title}</div><div class=a-shopgrid>${ids.map(shopButtonMarkup).join("")}</div>` : "";
+      }).join("");
+      shopButtons = [...shopEl.querySelectorAll("button[data-b]")];
+      shopButtons.forEach(button => {
+        button.onclick = () => {
+          button.blur();
+          const id = button.dataset.b, stats = player.st, plan = craftPlan(stats.items, id);
+          if (stats.gold >= plan.cost && stats.items.length - plan.used.length < MAX_ITEMS && onPad(player) && !player.dead) beep(700, .1, "triangle");
+          issue({ name: "buy", item: id });
+        };
+      });
+    }
+    rebuildShop();
     hud.addEventListener("mousedown", e => { if (e.button === 2) aiming = null; });
 
     const bottomBar = $h("#a-bot");
@@ -1821,7 +2028,8 @@ const start = () => {
       bottomBar.style.transform = `translateX(-50%) scale(${clamp(room / (bottomBar.offsetWidth || 1), .65, 1)})`;
     };
     fitHud(); addEventListener("resize", fitHud);
-  function drawBars() {
+
+    function drawBars() {
       const rect = renderer.domElement.getBoundingClientRect(), w = rect.width, h = rect.height, dpr = Math.min(2, window.devicePixelRatio || 1);
       const pixelWidth = Math.round(w * dpr), pixelHeight = Math.round(h * dpr);
       if (barCanvas.width !== pixelWidth || barCanvas.height !== pixelHeight) { barCanvas.width = pixelWidth; barCanvas.height = pixelHeight; }
@@ -1943,14 +2151,18 @@ const start = () => {
             slotEl.dataset.item = id;
             slotEl.innerHTML = `<img src="${itemIconUri(id)}" alt="${item.code}" draggable="false">`;
           }
-        } else if (slotEl.dataset.item) {
+        } else if (slotEl.dataset.item || slotEl.classList.contains("on")) {
           delete slotEl.dataset.item; slotEl.classList.remove("on"); slotEl.style.borderColor = ""; slotEl.innerHTML = "";
         }
       });
-      const atPad = !player.dead && onPad(player), bagFull = equipped.length >= MAX_ITEMS;
+      const atPad = !player.dead && onPad(player);
       shopButtons.forEach(button => {
-        const affordable = atPad && !bagFull && stats.gold >= ITEMS[button.dataset.b].price;
-        button.classList.toggle("off", !affordable);
+        const id = button.dataset.b;
+        if (!ITEMS[id]) return;
+        const plan = craftPlan(equipped, id), slotFree = equipped.length - plan.used.length < MAX_ITEMS;
+        button.classList.toggle("off", !(atPad && slotFree && stats.gold >= plan.cost));
+        const priceEl = button.querySelector("em"), label = plan.used.length ? `${plan.cost}g (${plan.used.length} owned)` : `${ITEMS[id].price}g`;
+        if (priceEl.dataset.v !== label) { priceEl.dataset.v = label; priceEl.textContent = label; }
       });
       if (!atPad) closeShop();
     }
@@ -1987,6 +2199,13 @@ const start = () => {
         }
         unit.markTime = bestMark;
 
+        if (unit.burn && !unit.dead) {
+          unit.burn.left -= dt; unit.burn.tick -= dt;
+          if (unit.burn.tick <= 0) { unit.burn.tick += BURN_TICK; hurt(unit, unit.burn.damage, unit.burn.source); }
+          if (unit.burn && unit.burn.left <= 0) unit.burn = null;
+          if (unit.dead && unit.kind !== "hero") continue;
+        }
+
         if (unit.kind === "minion") minionStep(unit, dt);
         else if (unit.kind === "tower") {
           const foe = unit.stun > 0 ? null : nearest(unit, unit.range, e => e.kind === "minion") || nearest(unit, unit.range);
@@ -2022,7 +2241,7 @@ const start = () => {
           for (const e of units) {
             if (!hostile(p.src, e) || !open(e) || p.hits.has(e) || Math.hypot(e.x - p.x, e.z - p.z) > e.r + .8) continue;
             p.hits.add(e);
-            hurt(e, p.dmg, p.src);
+            hurt(e, p.dmg, p.src, false, true);
             if (!e.dead && !isStructure(e)) {
               e.knifeSlow = Math.max(e.knifeSlow, KNIFE_SLOW_TIME);
               e.marks[p.src.id] = MARK_TIME; e.markTime = Math.max(e.markTime, MARK_TIME);
@@ -2034,7 +2253,7 @@ const start = () => {
           for (const e of units) {
             if (!hostile(p.src, e) || !open(e) || p.hits.has(e) || Math.hypot(e.x - p.x, e.z - p.z) > e.r + .9) continue;
             p.hits.add(e);
-            hurt(e, p.dmg, p.src);
+            hurt(e, p.dmg, p.src, false, true);
             if (!isStructure(e)) gainMomentum(p.src);
           }
           if (p.left <= 0) done = true;
@@ -2057,7 +2276,7 @@ const start = () => {
           zone.tick = .25;
           for (const e of units) {
             if (hostile(zone.src, e) && open(e) && Math.hypot(e.x - zone.x, e.z - zone.z) < zone.r + e.r * .5) {
-              hurt(e, 8 + 7 * zone.rank + zone.src.st.ad * .12, zone.src); e.slow = .4;
+              hurt(e, 8 + 7 * zone.rank + zone.src.st.ad * .12, zone.src, false, true); e.slow = .4;
             }
           }
         }
@@ -2083,11 +2302,13 @@ const start = () => {
         zones: zones.map(z => [z.id, z.kind || 0, round(z.x), round(z.z), z.r]),
         events: eventQueue
       };
+      if (snapshotCount++ % 40 === 0) snapshot.items = ITEMS;
       eventQueue = [];
       net.guests.forEach(conn => { if (conn.open) conn.send(snapshot); });
     }
 
     function applySnapshot(data) {
+      if (data.items && adoptItems(data.items)) rebuildShop();
       time = data.time; locked = data.locked;
       const seen = new Set();
       for (const [id, kind, team, x, z, facing, hp, maxHp, ranged, aimId, stun, markTime, isOpen] of data.units) {
@@ -2538,8 +2759,9 @@ const start = () => {
 
 Promise.all([
   loadScript("https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"),
-  loadScript("https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js").catch(() => null)
-]).then(start).catch(() => {
+  loadScript("https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js").catch(() => null),
+  loadItems()
+]).then(([, , items]) => start(items)).catch(() => {
   document.body.insertAdjacentHTML("beforeend", "<p style='color:#fff;position:fixed;top:10px;left:10px'>Failed to load Three.js.</p>");
 });
 })();
