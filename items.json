@@ -1,43 +1,236 @@
 {
-  "shardblade": { "name": "Riftsteel Edge", "code": "RE", "tier": 1, "icon": "sword", "color": "#94a3b8", "price": 300, "stats": { "ad": 10 } },
-  "focusgem": { "name": "Starlight Prism", "code": "SP", "tier": 1, "icon": "prism", "color": "#a78bfa", "price": 320, "stats": { "ap": 35 } },
-  "coil": { "name": "Pulse Coil", "code": "PC", "tier": 1, "icon": "coil", "color": "#2dd4bf", "price": 300, "stats": { "as": 0.16 } },
-  "heartstone": { "name": "Titan Core", "code": "TC", "tier": 1, "icon": "core", "color": "#f87171", "price": 320, "stats": { "hp": 110 } },
-  "treads": { "name": "Drift Treads", "code": "DT", "tier": 1, "icon": "boots", "color": "#a3e635", "price": 350, "stats": { "ms": 0.8 } },
-  "bastion": {
-    "name": "Bastion Greatsword", "code": "BG", "tier": 2, "icon": "greatsword", "color": "#60a5fa", "price": 1150,
-    "buildsFrom": ["shardblade", "heartstone"],
-    "stats": { "ad": 34, "hp": 260 },
-    "passive": { "id": "bastion", "name": "Heavy Impact", "bonusOnHit": 18, "desc": "Basic attacks deal +18 bonus physical damage on hit." }
+  "riftsteel": {
+    "name": "Riftsteel Edge",
+    "code": "RE",
+    "icon": "sword",
+    "color": "#60a5fa",
+    "tier": 1,
+    "price": 350,
+    "buildsFrom": [],
+    "stats": { "ad": 15, "hp": 60 }
   },
-  "conduit": {
-    "name": "Astral Conduit", "code": "AC", "tier": 2, "icon": "staff", "color": "#c084fc", "price": 1250,
-    "buildsFrom": ["focusgem", "focusgem"],
-    "stats": { "ap": 110, "mana": 250, "regen": 7 },
-    "passive": { "id": "astral_surge", "name": "Astral Surge", "mana": 25, "msPct": 0.15, "dur": 1.5, "cd": 4, "desc": "Hitting a hero with an ability restores 25 Mana and grants +15% Move Speed for 1.5s (4s CD)." }
+  "starlight": {
+    "name": "Starlight Prism",
+    "code": "SP",
+    "icon": "prism",
+    "color": "#a78bfa",
+    "tier": 1,
+    "price": 400,
+    "buildsFrom": [],
+    "stats": { "ap": 45, "mana": 120 }
+  },
+  "pulsecoil": {
+    "name": "Pulse Coil",
+    "code": "PC",
+    "icon": "coil",
+    "color": "#2dd4bf",
+    "tier": 1,
+    "price": 350,
+    "buildsFrom": [],
+    "stats": { "as": 0.2, "mana": 60, "regen": 2 }
+  },
+  "titancore": {
+    "name": "Titan Core",
+    "code": "TC",
+    "icon": "core",
+    "color": "#f43f5e",
+    "tier": 1,
+    "price": 450,
+    "buildsFrom": [],
+    "stats": { "hp": 260 }
+  },
+  "drifttreads": {
+    "name": "Drift Treads",
+    "code": "DT",
+    "icon": "boots",
+    "color": "#a3e635",
+    "tier": 1,
+    "price": 300,
+    "buildsFrom": [],
+    "stats": { "ms": 1 }
+  },
+  "emberfang": {
+    "name": "Emberfang Dirk",
+    "code": "ED",
+    "icon": "sword",
+    "color": "#fb7185",
+    "tier": 1,
+    "price": 350,
+    "buildsFrom": [],
+    "stats": { "ad": 14, "as": 0.1 }
+  },
+  "aetherstone": {
+    "name": "Aetherstone Shard",
+    "code": "AS",
+    "icon": "prism",
+    "color": "#38bdf8",
+    "tier": 1,
+    "price": 375,
+    "buildsFrom": [],
+    "stats": { "ap": 35, "mana": 140, "regen": 5 }
+  },
+  "ironhide": {
+    "name": "Ironhide Buckler",
+    "code": "IB",
+    "icon": "core",
+    "color": "#94a3b8",
+    "tier": 1,
+    "price": 350,
+    "buildsFrom": [],
+    "stats": { "hp": 180, "ad": 8 }
+  },
+  "zephyrwing": {
+    "name": "Zephyr Plume",
+    "code": "ZP",
+    "icon": "boots",
+    "color": "#67e8f9",
+    "tier": 1,
+    "price": 325,
+    "buildsFrom": [],
+    "stats": { "ms": 1.2, "as": 0.12 }
+  },
+  "bastion": {
+    "name": "Bastion Greatsword",
+    "code": "BG",
+    "icon": "greatsword",
+    "color": "#38bdf8",
+    "tier": 2,
+    "price": 1100,
+    "buildsFrom": ["riftsteel", "titancore"],
+    "stats": { "ad": 35, "hp": 320 },
+    "passive": "Heavy Impact",
+    "passiveText": "Basic attacks deal +18 physical damage on hit."
+  },
+  "astral": {
+    "name": "Astral Conduit",
+    "code": "AC",
+    "icon": "staff",
+    "color": "#8b5cf6",
+    "tier": 2,
+    "price": 1250,
+    "buildsFrom": ["starlight", "pulsecoil"],
+    "stats": { "ap": 85, "mana": 450, "regen": 14 },
+    "passive": "Astral Surge",
+    "passiveText": "Hitting a hero with an ability restores 25 mana and grants +15% move speed for 1.5s (4s cooldown)."
   },
   "sanguine": {
-    "name": "Sanguine Harvester", "code": "SH", "tier": 2, "icon": "scythe", "color": "#f43f5e", "price": 1350,
-    "buildsFrom": ["shardblade", "heartstone"],
-    "stats": { "ad": 42, "hp": 320, "lifesteal": 0.14 },
-    "passive": { "id": "siphon_rush", "name": "Siphon Rush", "msFlat": 2.0, "dur": 2.0, "desc": "Dealing or taking hero damage grants +2.0 Move Speed for 2s." }
+    "name": "Sanguine Harvester",
+    "code": "SH",
+    "icon": "scythe",
+    "color": "#e11d48",
+    "tier": 2,
+    "price": 1150,
+    "buildsFrom": ["riftsteel", "pulsecoil"],
+    "stats": { "ad": 30, "as": 0.15, "lifesteal": 0.12 },
+    "passive": "Siphon Rush",
+    "passiveText": "Fighting enemy heroes grants +2.0 move speed for 2s."
   },
-  "zephyr": {
-    "name": "Phase Striders", "code": "PS", "tier": 2, "icon": "wingboots", "color": "#34d399", "price": 1100,
-    "buildsFrom": ["treads", "coil"],
-    "stats": { "ms": 1.6, "as": 0.35 },
-    "passive": { "id": "phase_bolt", "name": "Phase Bolt", "every": 3, "adRatio": 0.35, "desc": "Every 3rd basic attack fires a bonus bolt dealing 35% AD physical damage." }
+  "phase": {
+    "name": "Phase Striders",
+    "code": "PS",
+    "icon": "wingboots",
+    "color": "#22d3ee",
+    "tier": 2,
+    "price": 900,
+    "buildsFrom": ["drifttreads", "pulsecoil"],
+    "stats": { "ms": 2, "as": 0.25 },
+    "passive": "Phase Bolt",
+    "passiveText": "Every 3rd basic attack fires a bolt dealing 35% AD physical damage."
   },
   "sovereign": {
-    "name": "Sovereign Crown", "code": "SC", "tier": 2, "icon": "crown", "color": "#facc15", "price": 1550,
-    "buildsFrom": ["shardblade", "coil"],
-    "stats": { "ad": 65, "crit": 0.25, "as": 0.25 },
-    "passive": { "id": "overlord", "name": "Overlord", "critMult": 2.15, "desc": "Increases Critical Strike damage multiplier from 175% to 215%." }
+    "name": "Sovereign Crown",
+    "code": "SC",
+    "icon": "crown",
+    "color": "#facc15",
+    "tier": 2,
+    "price": 1300,
+    "buildsFrom": ["riftsteel", "starlight"],
+    "stats": { "ad": 45, "crit": 0.25 },
+    "passive": "Overlord",
+    "passiveText": "Critical strikes deal 215% damage."
   },
-  "voidheart": {
-    "name": "Nullfire Reactor", "code": "NR", "tier": 2, "icon": "reactor", "color": "#e879f9", "price": 1450,
-    "buildsFrom": ["focusgem", "heartstone"],
-    "stats": { "ap": 95, "hp": 250 },
-    "passive": { "id": "nullburn", "name": "Nullburn", "maxHpPct": 0.03, "dur": 2.0, "desc": "Abilities burn hit enemies for 3% of their Max HP in magic damage over 2s." }
+  "nullfire": {
+    "name": "Nullfire Reactor",
+    "code": "NR",
+    "icon": "reactor",
+    "color": "#c084fc",
+    "tier": 2,
+    "price": 1250,
+    "buildsFrom": ["starlight", "titancore"],
+    "stats": { "ap": 80, "hp": 260, "mana": 150 },
+    "passive": "Nullburn",
+    "passiveText": "Abilities burn targets for 3% of their max health as magic damage over 2s."
+  },
+  "tempestfang": {
+    "name": "Tempest Repeater",
+    "code": "TR",
+    "icon": "sword",
+    "color": "#22d3ee",
+    "tier": 2,
+    "price": 1200,
+    "buildsFrom": ["emberfang", "zephyrwing"],
+    "stats": { "ad": 28, "as": 0.35, "ms": 1.2 },
+    "passive": "Tempest Volley",
+    "passiveText": "Every 4th basic attack fires a bonus bolt for 45% AD physical damage and grants +12% move speed for 1s."
+  },
+  "executionshard": {
+    "name": "Executioner's Edge",
+    "code": "EE",
+    "icon": "greatsword",
+    "color": "#f59e0b",
+    "tier": 2,
+    "price": 1250,
+    "buildsFrom": ["riftsteel", "emberfang"],
+    "stats": { "ad": 40, "crit": 0.2, "as": 0.15 },
+    "passive": "Rending Blow",
+    "passiveText": "Basic attacks against targets below 45% HP deal +12% bonus physical damage."
+  },
+  "bloodreaver": {
+    "name": "Bloodreaver Plate",
+    "code": "BP",
+    "icon": "core",
+    "color": "#ef4444",
+    "tier": 2,
+    "price": 1250,
+    "buildsFrom": ["ironhide", "titancore"],
+    "stats": { "hp": 380, "ad": 25, "lifesteal": 0.08 },
+    "passive": "Stick & Rend",
+    "passiveText": "Hitting a target with a dash or melee basic attack slows move speed by 25% for 1.5s and heals 20 HP (3s per-target CD)."
+  },
+  "riftbreaker": {
+    "name": "Riftbreaker Gauntlets",
+    "code": "RG",
+    "icon": "coil",
+    "color": "#a855f7",
+    "tier": 2,
+    "price": 1200,
+    "buildsFrom": ["ironhide", "pulsecoil"],
+    "stats": { "hp": 250, "ad": 25, "as": 0.2, "regen": 8 },
+    "passive": "Relentless Pursuit",
+    "passiveText": "Using an ability or dash grants +18% move speed for 2s and refunds 15 mana on your next basic attack."
+  },
+  "venomorb": {
+    "name": "Venomous Wisp",
+    "code": "VW",
+    "icon": "prism",
+    "color": "#34d399",
+    "tier": 2,
+    "price": 1200,
+    "buildsFrom": ["aetherstone", "zephyrwing"],
+    "stats": { "ap": 75, "mana": 180, "regen": 8, "ms": 1 },
+    "passive": "Mosquito Sting",
+    "passiveText": "Damaging an enemy hero with an ability applies a 2.5s poison sting (14 + 0.18 AP/s magic damage) and slows them by 20% for 1s."
+  },
+  "astralhourglass": {
+    "name": "Aetherflux Hourglass",
+    "code": "AH",
+    "icon": "staff",
+    "color": "#818cf8",
+    "tier": 2,
+    "price": 1250,
+    "buildsFrom": ["aetherstone", "starlight"],
+    "stats": { "ap": 95, "mana": 250, "regen": 10 },
+    "passive": "Arcane Buzz",
+    "passiveText": "Every 3rd ability hit against an enemy hero refunds 35 mana and reduces basic ability cooldowns by 1.0s (4s cooldown)."
   }
 }
