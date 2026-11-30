@@ -1,0 +1,43 @@
+{
+  "shardblade": { "name": "Riftsteel Edge", "code": "RE", "tier": 1, "icon": "sword", "color": "#94a3b8", "price": 300, "stats": { "ad": 10 } },
+  "focusgem": { "name": "Starlight Prism", "code": "SP", "tier": 1, "icon": "prism", "color": "#a78bfa", "price": 320, "stats": { "ap": 35 } },
+  "coil": { "name": "Pulse Coil", "code": "PC", "tier": 1, "icon": "coil", "color": "#2dd4bf", "price": 300, "stats": { "as": 0.16 } },
+  "heartstone": { "name": "Titan Core", "code": "TC", "tier": 1, "icon": "core", "color": "#f87171", "price": 320, "stats": { "hp": 110 } },
+  "treads": { "name": "Drift Treads", "code": "DT", "tier": 1, "icon": "boots", "color": "#a3e635", "price": 350, "stats": { "ms": 0.8 } },
+  "bastion": {
+    "name": "Bastion Greatsword", "code": "BG", "tier": 2, "icon": "greatsword", "color": "#60a5fa", "price": 1150,
+    "buildsFrom": ["shardblade", "heartstone"],
+    "stats": { "ad": 34, "hp": 260 },
+    "passive": { "id": "bastion", "name": "Heavy Impact", "bonusOnHit": 18, "desc": "Basic attacks deal +18 bonus physical damage on hit." }
+  },
+  "conduit": {
+    "name": "Astral Conduit", "code": "AC", "tier": 2, "icon": "staff", "color": "#c084fc", "price": 1250,
+    "buildsFrom": ["focusgem", "focusgem"],
+    "stats": { "ap": 110, "mana": 250, "regen": 7 },
+    "passive": { "id": "astral_surge", "name": "Astral Surge", "mana": 25, "msPct": 0.15, "dur": 1.5, "cd": 4, "desc": "Hitting a hero with an ability restores 25 Mana and grants +15% Move Speed for 1.5s (4s CD)." }
+  },
+  "sanguine": {
+    "name": "Sanguine Harvester", "code": "SH", "tier": 2, "icon": "scythe", "color": "#f43f5e", "price": 1350,
+    "buildsFrom": ["shardblade", "heartstone"],
+    "stats": { "ad": 42, "hp": 320, "lifesteal": 0.14 },
+    "passive": { "id": "siphon_rush", "name": "Siphon Rush", "msFlat": 2.0, "dur": 2.0, "desc": "Dealing or taking hero damage grants +2.0 Move Speed for 2s." }
+  },
+  "zephyr": {
+    "name": "Phase Striders", "code": "PS", "tier": 2, "icon": "wingboots", "color": "#34d399", "price": 1100,
+    "buildsFrom": ["treads", "coil"],
+    "stats": { "ms": 1.6, "as": 0.35 },
+    "passive": { "id": "phase_bolt", "name": "Phase Bolt", "every": 3, "adRatio": 0.35, "desc": "Every 3rd basic attack fires a bonus bolt dealing 35% AD physical damage." }
+  },
+  "sovereign": {
+    "name": "Sovereign Crown", "code": "SC", "tier": 2, "icon": "crown", "color": "#facc15", "price": 1550,
+    "buildsFrom": ["shardblade", "coil"],
+    "stats": { "ad": 65, "crit": 0.25, "as": 0.25 },
+    "passive": { "id": "overlord", "name": "Overlord", "critMult": 2.15, "desc": "Increases Critical Strike damage multiplier from 175% to 215%." }
+  },
+  "voidheart": {
+    "name": "Nullfire Reactor", "code": "NR", "tier": 2, "icon": "reactor", "color": "#e879f9", "price": 1450,
+    "buildsFrom": ["focusgem", "heartstone"],
+    "stats": { "ap": 95, "hp": 250 },
+    "passive": { "id": "nullburn", "name": "Nullburn", "maxHpPct": 0.03, "dur": 2.0, "desc": "Abilities burn hit enemies for 3% of their Max HP in magic damage over 2s." }
+  }
+}
