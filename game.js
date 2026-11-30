@@ -1,3 +1,41 @@
+Upgrade our `game.js` 3D MOBA without removing or breaking any existing features, controls, 3D visuals, map scaling, or private `#` field anti-tamper protections. Do NOT use bash/terminal commands or split the file into parts; output the single complete `game.js` directly in one response with clean, human-readable variable names and minimal comments.
+
+### 1. Rework Vexar's `1` Ability (Stun Skillshot + Attack Speed Steroid)
+- Change **Vexar's `1` (Overclocked Barrage)** from an instant self-buff into a fast purple energy bolt skillshot fired toward the cursor (`range 16`):
+  - On hitting the first enemy hero, minion, or jungle camp, it deals physical/magic damage, **stuns the target for `2.0` seconds** (visible swirling stun stars/ring above the stunned unit that stops movement, attacks, and casts), and immediately grants Vexar his **bonus attack speed steroid** (`+40%` to `+115%` by rank for `5s`) + orbiting purple rings.
+
+### 2. New Playable Mage Champion: "Lyra, the Astral Weaver"
+Add a 3rd selectable champion (**Lyra**, Ranged Control Mage, `range 10.5`, `560 HP`, `520 Mana`, Ability Power `AP` scaling from **Aether Scepter** and **Infinity Core**) with an articulated floating-robe 3D rig and glowing astral orb weapon:
+- **`1` — Astral Lance + Momentum Passive:**
+  - **Passive:** Every time `1` hits an enemy hero or monster, Lyra gains a permanent/stacking **Astral Momentum** stack (`+4%` movement speed per stack, up to `8` stacks) with a faint speed trail.
+  - **Active:** Fires a piercing arcane lance skillshot (`range 16`) toward the cursor that deals moderate base damage and scales heavily with purchased items (`+85% AP / item power`).
+- **`2` — Gravity Snare (AoE Ring Stun):**
+  - Draws a glowing arcane circle (`radius 5.5`) centered around Lyra that detonates after a crisp `0.35s` pulse, dealing AoE damage to all enemies inside and **stunning every hit enemy for `2.0` seconds**.
+- **`3` — Umbral Echo (Shadow Anchor + Recast Blink):**
+  - First press leaves a glowing dark-violet **Shadow Clone** at Lyra's current position for `4.0` seconds (showing a recast timer indicator on the `3` icon).
+  - **Recasting `3`** before the timer expires teleports Lyra instantly back to the Shadow Clone with a burst of violet particles and grants **`+45%` movement speed for `2.5s`**.
+
+### 3. Minimalist Champion Select (Face Icons Only)
+- Update the pre-game **Champion Select** screen (`#0f0f17` dark mode, `#8b5cf6` accents) so it displays **ONLY the champions' stylized face/portrait icons** (rendered via crisp procedural `<canvas>` / inline `<svg>` portraits for **Vexar**, **Kaelen**, and **Lyra**) with their name and role tag underneath—**do NOT display ability descriptions or text blocks** on the champion select screen.
+
+### 4. Centered Shop Modal & Custom Item Icons
+- **Center Screen Shop:** Position `#a-shop` dead-center on the screen (`top: 50%; left: 50%; transform: translate(-50%, -50%)`) as a clean modal overlay when opened via `B` (or clicking a Shop button) while at the spawn fountain, with a close `×` button (`Esc` or `B` also closes it).
+- **Item Artwork Icons:** Give every shop item a distinct procedural `<svg>` / data-URI artwork icon (sword, bow/recurve, scepter, cleaver, boots, infinity crystal) displayed both inside the centered Shop cards and inside the bottom HUD's 6 equipped item slots.
+
+### 5. Enforce Strict Tower Progression & Global Tower Announcer
+- **Strict Lane & Core Tower Invulnerability:** Fix `open(unit)` so enemy structures cannot be bypassed:
+  - Inner lane towers (`±112`) remain **invulnerable** until that exact lane's Outer tower (`±70`) is destroyed.
+  - The Core Guardian Tower (`±142`) remains **invulnerable** until **both** inner lane towers (or at least all towers in a full lane) are cleared—specifically enforce that **each lane's outer -> inner tower chain must be cleared in order**, and the **Core Guardian Tower** is locked until at least one full lane (`outer + inner`) is destroyed, and the **Aether Core** is locked until the Core Guardian Tower is destroyed. Show a small shield icon / `"INVULNERABLE"` indicator if clicked early.
+- **Global Tower Destroyed Announcer:** Whenever any tower is destroyed, broadcast an announcer banner across the top-center screen for **all players** (e.g., `"BLUE OUTER TOP TOWER DESTROYED!"` / `"RED CORE GUARDIAN DESTROYED!"` in bold team colors with a deep resonant chime sound) visible for `3.5s`.
+
+### 6. PeerJS Multiplayer Audit & Fix
+- Audit and verify the PeerJS host/guest pipeline end-to-end:
+  - Ensure Champion Select choices (`champId`) sync cleanly from guests to host before `runGame()` spawns heroes so each connected player spawns with their chosen champion (`Vexar`, `Kaelen`, or `Lyra`).
+  - Ensure all new mechanics (stun states, Lyra's Shadow Clone, Vexar's `1` projectile, announcer banners, and equipped item icons) serialize in `broadcast()` and `applySnapshot()` so host and guests stay 100% in sync.
+
+Output the complete, self-contained `game.js` file ready to paste directly into GitHub with zero placeholders.
+
+
 (() => {
 "use strict";
 
@@ -22,6 +60,11 @@ const VOLLEY_RANGE = 14, KNIFE_SPREAD = Object.freeze([-.36, -.18, 0, .18, .36])
 const MARK_TIME = 3, MARK_HEAL = .3, EDGE_TIME = 4;
 const DASH_DISTANCE = 11, DASH_SPEED = 55, DASH_WIDTH = 1.4, DASH_CHARGE_TIME = 4;
 const TEMPEST_RADIUS = 7.5, TEMPEST_HEAL = Object.freeze([0, 45, 75, 110]);
+const SKILLSHOT_RANGE = 16, STUN_TIME = 2, BOLT_SPEED = 48, LANCE_SPEED = 44;
+const SNARE_RADIUS = 5.5, SNARE_DELAY = .35, SNARE_AP_RATIO = .7;
+const ECHO_TIME = 4, ECHO_SPEED = .45, ECHO_SPEED_TIME = 2.5;
+const MOMENTUM_MAX = 8, MOMENTUM_SPEED = .04, LANCE_AP_RATIO = .85, NOVA_RADIUS = 9;
+const ANNOUNCE_MS = 3500;
 
 const CHAMPIONS = deepFreeze({
   vexar: {
@@ -29,7 +72,7 @@ const CHAMPIONS = deepFreeze({
     base: { hp: 620, mana: 400, regen: 14, ad: 55, as: 1, ms: 9 },
     growth: { hp: 75, mana: 45, regen: 1.5, ad: 3.5 },
     abilities: [
-      { name: "Overclocked Barrage", cost: 45, cooldown: 14, desc: "For 5s gain 40% attack speed (+15% per rank) and fire a bonus bolt with every attack." },
+      { name: "Overclocked Barrage", cost: 45, cooldown: 14, aim: "line", range: SKILLSHOT_RANGE, desc: "Hold to aim, release to fire a purple energy bolt (range 16). The first hero, minion or camp it hits is stunned for 2s, and you gain 40% attack speed (+15% per rank) with orbiting rings for 5s." },
       { name: "Phase Surge", cost: 40, cooldown: 13, desc: "Gain a burst of 35% move speed (+6% per rank) that fades over 3s." },
       { name: "Rift Canister", cost: 55, cooldown: 9, aim: "area", range: RIFT_RANGE, desc: "Hold to aim, release to lob a canister (range 24). It opens a radius 5 rift for 2s that damages and slows enemies by 40%." },
       { name: "BERSERK", cost: 100, cooldown: 70, desc: "Ultimate. For 7s gain huge attack and move speed and heal for 50% of damage dealt." }
@@ -45,6 +88,17 @@ const CHAMPIONS = deepFreeze({
       { name: "Crimson Lunge", cost: 50, cooldown: 15, aim: "dash", range: DASH_DISTANCE, desc: "Hold to aim. Dash 11 units, slicing enemies. Hitting a hero, minion or camp grants a free second dash for 4s; cooldown starts afterwards." },
       { name: "Crimson Tempest", cost: 100, cooldown: 80, desc: "Ultimate (levels 6 / 12 / 18). Spin in a radius 7.5 whirlwind for heavy damage, healing 45 / 75 / 110 per hero, minion or camp hit." }
     ]
+  },
+  lyra: {
+    name: "Lyra", title: "the Astral Weaver", role: "Ranged Control Mage", range: 10.5, melee: false,
+    base: { hp: 560, mana: 520, regen: 15, ad: 48, as: .9, ms: 9.2 },
+    growth: { hp: 80, mana: 55, regen: 1.6, ad: 3 },
+    abilities: [
+      { name: "Astral Lance", cost: 40, cooldown: 10, aim: "line", range: SKILLSHOT_RANGE, desc: "Passive: every lance hit on a hero or monster grants Astral Momentum (+4% move speed per stack, max 8). Hold to aim, release to fire a piercing lance (range 16) dealing 50 + 25 per rank plus 85% of item power (AP)." },
+      { name: "Gravity Snare", cost: 60, cooldown: 16, desc: "Draw an arcane circle (radius 5.5) around you. After 0.35s it detonates, damaging every enemy inside and stunning them for 2s." },
+      { name: "Umbral Echo", cost: 50, cooldown: 18, desc: "Leave a Shadow Clone for 4s. Recast before it expires to blink back to it and gain 45% move speed for 2.5s." },
+      { name: "Astral Collapse", cost: 100, cooldown: 80, desc: "Ultimate (levels 6 / 12 / 18). Detonate a radius 9 starburst for heavy AP-scaled damage and slow enemies for 2s." }
+    ]
   }
 });
 const CHAMPION_IDS = Object.freeze(Object.keys(CHAMPIONS));
@@ -52,15 +106,15 @@ const CHAMPION_IDS = Object.freeze(Object.keys(CHAMPIONS));
 const ITEMS = deepFreeze({
   vanguard: { name: "Vanguard Blade", code: "VB", color: "#60a5fa", price: 350, stats: { ad: 12, hp: 100 } },
   recurve: { name: "Chrono Recurve", code: "CR", color: "#2dd4bf", price: 350, stats: { as: .2, ms: .5 } },
-  scepter: { name: "Aether Scepter", code: "AS", color: "#a78bfa", price: 400, stats: { ad: 15, mana: 150, regen: 5 } },
+  scepter: { name: "Aether Scepter", code: "AS", color: "#a78bfa", price: 400, stats: { ad: 15, mana: 150, regen: 5, ap: 50 } },
   cleaver: { name: "Crimson Cleaver", code: "CC", color: "#f43f5e", price: 650, stats: { ad: 25, hp: 220, lifesteal: .1 } },
   greaves: { name: "Phantom Greaves", code: "PG", color: "#a3e635", price: 500, stats: { ms: 1.2, as: .18 } },
-  infinity: { name: "Infinity Core", code: "IC", color: "#facc15", price: 900, stats: { ad: 40, crit: .2 } }
+  infinity: { name: "Infinity Core", code: "IC", color: "#facc15", price: 900, stats: { ad: 40, crit: .2, ap: 80 } }
 });
 const ITEM_IDS = Object.freeze(Object.keys(ITEMS));
 const STAT_LABELS = deepFreeze({
   ad: ["Attack Damage"], hp: ["Max HP"], as: ["Attack Speed", true], ms: ["Move Speed"], mana: ["Max Mana"],
-  regen: ["Mana Regen/s"], lifesteal: ["Lifesteal", true], crit: ["Crit Chance", true]
+  regen: ["Mana Regen/s"], lifesteal: ["Lifesteal", true], crit: ["Crit Chance", true], ap: ["Ability Power"]
 });
 const describeItem = item => Object.entries(item.stats).map(([key, value]) => {
   const [label, percent] = STAT_LABELS[key];
@@ -69,7 +123,28 @@ const describeItem = item => Object.entries(item.stats).map(([key, value]) => {
 const itemTotals = ids => ids.reduce((total, id) => {
   for (const key in total) total[key] += ITEMS[id].stats[key] || 0;
   return total;
-}, { ad: 0, hp: 0, as: 0, ms: 0, mana: 0, regen: 0, lifesteal: 0, crit: 0 });
+}, { ad: 0, hp: 0, as: 0, ms: 0, mana: 0, regen: 0, lifesteal: 0, crit: 0, ap: 0 });
+
+const itemIconSvg = id => {
+  const c = ITEMS[id].color;
+  const art = {
+    vanguard: `<g transform="rotate(45 32 32)"><path d="M32 3L38 38H26Z" fill="#e5e7eb" stroke="${c}" stroke-width="2" stroke-linejoin="round"/><path d="M32 7V37" stroke="#9ca3af" stroke-width="1.5"/><rect x="19" y="38" width="26" height="5" rx="2" fill="${c}"/><rect x="29" y="43" width="6" height="12" fill="#44273f"/><circle cx="32" cy="58" r="4" fill="${c}"/></g>`,
+    recurve: `<path d="M20 5Q58 32 20 59" fill="none" stroke="${c}" stroke-width="5" stroke-linecap="round"/><path d="M20 5V59" stroke="#e5e7eb" stroke-width="1.6"/><path d="M8 32H48" stroke="#d1d5db" stroke-width="2.5"/><path d="M54 32L44 27V37Z" fill="#e5e7eb"/><path d="M8 32l6-5M8 32l6 5" stroke="${c}" stroke-width="2" stroke-linecap="round"/>`,
+    scepter: `<g transform="rotate(35 32 32)"><rect x="29.5" y="20" width="5" height="42" rx="2" fill="#6d5a2a"/><rect x="25" y="30" width="14" height="3" rx="1.5" fill="${c}"/><path d="M32 22L21 13 24 3 32 10 40 3 43 13Z" fill="${c}"/><circle cx="32" cy="12" r="7" fill="url(#g)"/></g>`,
+    cleaver: `<g transform="rotate(-30 32 32)"><path d="M10 10H44Q56 10 56 22V36Q56 38 54 38H12Q10 38 10 36Z" fill="#d1d5db" stroke="${c}" stroke-width="2"/><path d="M12 34H54" stroke="${c}" stroke-width="3"/><circle cx="18" cy="20" r="3" fill="#0f0f17"/><rect x="28" y="38" width="8" height="18" rx="2" fill="#44273f"/><rect x="26" y="52" width="12" height="5" rx="2" fill="${c}"/></g>`,
+    greaves: `<path d="M18 6H38V30L54 38Q60 41 60 48V56H14V6Z" fill="${c}" stroke="#24263a" stroke-width="2" stroke-linejoin="round"/><rect x="14" y="52" width="46" height="6" rx="2" fill="#24263a"/><rect x="18" y="9" width="20" height="6" fill="#fff" opacity=".35"/><path d="M18 24L6 16 10 30Z" fill="#e5e7eb"/><path d="M18 36L4 30 10 42Z" fill="#e5e7eb" opacity=".8"/>`,
+    infinity: `<path d="M32 3L54 27L32 61L10 27Z" fill="url(#g)" stroke="#fef9c3" stroke-width="2" stroke-linejoin="round"/><path d="M10 27H54M32 3L22 27L32 61L42 27Z" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.5"/><path d="M32 32C38 24 46 24 46 32S38 40 32 32S26 24 18 32S26 40 32 32Z" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>`
+  };
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><radialGradient id="g" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="${c}"/></radialGradient></defs>${art[id]}</svg>`;
+};
+const itemIconUri = id => "data:image/svg+xml;utf8," + encodeURIComponent(itemIconSvg(id));
+
+const PORTRAITS = {
+  vexar: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><radialGradient id="pv" cx="50%" cy="38%" r="75%"><stop offset="0" stop-color="#4c3a8a"/><stop offset="1" stop-color="#110f1d"/></radialGradient></defs><rect width="120" height="120" fill="url(#pv)"/><path d="M14 120L22 96Q60 82 98 96L106 120Z" fill="#4b5068"/><path d="M12 112L26 92 40 106Z" fill="#22d3ee"/><path d="M108 112L94 92 80 106Z" fill="#22d3ee"/><polygon points="60,98 67,109 60,120 53,109" fill="#a78bfa"/><rect x="49" y="74" width="22" height="16" fill="#24263a"/><path d="M34 52L44 26 60 16 76 26 86 52 80 80 60 90 40 80Z" fill="#8087a8" stroke="#24263a" stroke-width="3" stroke-linejoin="round"/><path d="M60 3L68 24 60 19 52 24Z" fill="#22d3ee"/><path d="M39 50H81L77 66H43Z" fill="#a78bfa" stroke="#24263a" stroke-width="2"/><rect x="45" y="55" width="30" height="4" fill="#fef3c7" opacity=".9"/><path d="M47 76H73L66 86H54Z" fill="#24263a"/><path d="M60 26V48" stroke="#24263a" stroke-width="2"/></svg>`,
+  kaelen: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><radialGradient id="pk" cx="50%" cy="38%" r="75%"><stop offset="0" stop-color="#5b1230"/><stop offset="1" stop-color="#130810"/></radialGradient></defs><rect width="120" height="120" fill="url(#pk)"/><ellipse cx="20" cy="108" rx="24" ry="16" fill="#44273f"/><ellipse cx="100" cy="108" rx="24" ry="16" fill="#44273f"/><path d="M6 100L0 80 20 94Z" fill="#e11d48"/><path d="M114 100L120 80 100 94Z" fill="#e11d48"/><rect x="48" y="76" width="24" height="16" fill="#24263a"/><path d="M34 40Q16 34 10 10 34 20 44 32Z" fill="#9ca3af"/><path d="M86 40Q104 34 110 10 86 20 76 32Z" fill="#9ca3af"/><path d="M32 52Q34 22 60 18 86 22 88 52L82 80 60 92 38 80Z" fill="#44273f" stroke="#1a0b14" stroke-width="3" stroke-linejoin="round"/><path d="M54 22H66L64 78H56Z" fill="#7f1d1d"/><path d="M37 56L55 60V67L40 65Z" fill="#fb7185"/><path d="M83 56L65 60V67L80 65Z" fill="#fb7185"/><path d="M70 28L84 62" stroke="#e11d48" stroke-width="2.5"/><path d="M45 80H75M47 86H73" stroke="#1a0b14" stroke-width="3"/></svg>`,
+  lyra: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><radialGradient id="pl" cx="50%" cy="38%" r="75%"><stop offset="0" stop-color="#312e81"/><stop offset="1" stop-color="#0b0a1c"/></radialGradient><radialGradient id="po" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#8b5cf6"/></radialGradient></defs><rect width="120" height="120" fill="url(#pl)"/><g fill="#e0e7ff"><circle cx="14" cy="16" r="1.5"/><circle cx="104" cy="22" r="1.2"/><circle cx="24" cy="60" r="1"/><circle cx="100" cy="64" r="1.6"/><circle cx="90" cy="10" r="1"/></g><path d="M10 120Q18 92 60 86 102 92 110 120Z" fill="#4c1d95"/><path d="M38 92Q60 110 82 92" fill="none" stroke="#facc15" stroke-width="3"/><path d="M28 64Q28 16 60 14 92 16 92 64L86 92Q60 102 34 92Z" fill="#6d28d9" stroke="#2e1065" stroke-width="3" stroke-linejoin="round"/><ellipse cx="60" cy="62" rx="25" ry="29" fill="#1e1b4b"/><ellipse cx="60" cy="62" rx="21" ry="25" fill="#ddd6fe"/><ellipse cx="52" cy="60" rx="4.5" ry="2.6" fill="#22d3ee"/><ellipse cx="68" cy="60" rx="4.5" ry="2.6" fill="#22d3ee"/><circle cx="52" cy="60" r="1.2" fill="#fff"/><circle cx="68" cy="60" r="1.2" fill="#fff"/><path d="M60 34l2.6 6.2 6.4.5-4.9 4.1 1.6 6.3-5.7-3.5-5.7 3.5 1.6-6.3-4.9-4.1 6.4-.5z" fill="#facc15"/><path d="M55 74Q60 78 65 74" fill="none" stroke="#7c3aed" stroke-width="2"/><ellipse cx="60" cy="10" rx="24" ry="5" fill="none" stroke="#facc15" stroke-width="3"/><circle cx="98" cy="100" r="12" fill="url(#po)"/><circle cx="98" cy="100" r="16" fill="none" stroke="#67e8f9" stroke-width="1.5" opacity=".8"/></svg>`
+};
+
 let audioContext;
 
 function beep(freq, duration = .1, type = "square", volume = .12, slide = 0) {
@@ -87,7 +162,7 @@ function beep(freq, duration = .1, type = "square", volume = .12, slide = 0) {
 
 class Stats {
   #champion; #hp; #maxHp; #mana; #maxMana; #manaRegen; #gold = 300; #xp = 0; #level = 1;
-  #attackDamage; #attackSpeed; #moveSpeed; #lifesteal = 0; #critChance = BASE_CRIT; #skillPoints = 1; #ultPoints = 0;
+  #attackDamage; #attackSpeed; #moveSpeed; #lifesteal = 0; #critChance = BASE_CRIT; #abilityPower = 0; #skillPoints = 1; #ultPoints = 0;
   #cooldowns = [0, 0, 0, 0]; #ranks = [0, 0, 0, 0]; #items = [];
   constructor(championId) {
     this.#champion = CHAMPION_IDS.includes(championId) ? championId : "vexar";
@@ -99,6 +174,7 @@ class Stats {
   get mana() { return this.#mana; } get maxMana() { return this.#maxMana; } get regen() { return this.#manaRegen; }
   get gold() { return this.#gold; } get xp() { return this.#xp; } get level() { return this.#level; }
   get ad() { return this.#attackDamage; } get as() { return this.#attackSpeed; } get ms() { return this.#moveSpeed; }
+  get ap() { return this.#abilityPower; }
   get lifesteal() { return this.#lifesteal; } get crit() { return this.#critChance; }
   get items() { return [...this.#items]; }
   get sp() { return this.#skillPoints; } get up() { return this.#ultPoints; }
@@ -141,9 +217,10 @@ class Stats {
     const item = ITEMS[id];
     if (this.#gold < item.price || this.#items.length >= MAX_ITEMS) return false;
     this.#gold -= item.price; this.#items.push(id);
-    const { ad = 0, hp = 0, as = 0, ms = 0, mana = 0, regen = 0, lifesteal = 0, crit = 0 } = item.stats;
+    const { ad = 0, hp = 0, as = 0, ms = 0, mana = 0, regen = 0, lifesteal = 0, crit = 0, ap = 0 } = item.stats;
     this.#attackDamage += ad; this.#maxHp += hp; this.#hp += hp; this.#attackSpeed += as; this.#moveSpeed += ms;
     this.#maxMana += mana; this.#mana += mana; this.#manaRegen += regen; this.#lifesteal += lifesteal; this.#critChance += crit;
+    this.#abilityPower += ap;
     return true;
   }
   valid() {
@@ -156,12 +233,13 @@ class Stats {
       && this.#attackSpeed <= base.as + bonus.as + .001 && this.#moveSpeed <= base.ms + bonus.ms + .001
       && this.#mana <= this.#maxMana + .01 && this.#maxMana <= base.mana + growth.mana * gained + bonus.mana + .01
       && this.#manaRegen <= base.regen + growth.regen * gained + bonus.regen + .001
-      && this.#lifesteal <= bonus.lifesteal + .001 && this.#critChance <= BASE_CRIT + bonus.crit + .001;
+      && this.#lifesteal <= bonus.lifesteal + .001 && this.#critChance <= BASE_CRIT + bonus.crit + .001
+      && this.#abilityPower <= bonus.ap + .001;
   }
   snapshot() {
     return {
       hp: this.#hp, maxHp: this.#maxHp, mana: this.#mana, maxMana: this.#maxMana, gold: this.#gold, xp: this.#xp,
-      need: this.need, level: this.#level, ms: this.#moveSpeed, sp: this.#skillPoints, up: this.#ultPoints,
+      need: this.need, level: this.#level, ms: this.#moveSpeed, ap: this.#abilityPower, sp: this.#skillPoints, up: this.#ultPoints,
       ranks: [...this.#ranks], cooldowns: [...this.#cooldowns], items: [...this.#items]
     };
   }
@@ -172,7 +250,7 @@ Object.freeze(Stats.prototype);
 function createStatsView(initial) {
   let data = initial;
   const view = { update: next => { data = next; }, rank: i => data.ranks[i], cd: i => data.cooldowns[i] };
-  ["hp", "maxHp", "mana", "maxMana", "gold", "xp", "need", "level", "ms", "sp", "up", "items"].forEach(key => {
+  ["hp", "maxHp", "mana", "maxMana", "gold", "xp", "need", "level", "ms", "ap", "sp", "up", "items"].forEach(key => {
     Object.defineProperty(view, key, { get: () => data[key] });
   });
   return Object.freeze(view);
@@ -191,15 +269,18 @@ const start = () => {
   #a-ui .slot{height:90px;border:1px dashed #444;display:flex;align-items:center;justify-content:center;color:#777;text-align:center;font-size:12px}
   #a-ui .slot.on{border:1px solid #8b5cf6;color:#c4b5fd}
   #a-ui .a-select{justify-content:flex-start;overflow:auto;padding:16px;box-sizing:border-box}
-  .a-select>*{flex-shrink:0} .a-cards{display:flex;flex-wrap:wrap;gap:14px;justify-content:center}
-  .a-card{width:340px;max-width:100%;box-sizing:border-box;background:#161622;border:2px solid #333348;padding:12px;cursor:pointer}
+  .a-select>*{flex-shrink:0} .a-cards{display:flex;flex-wrap:wrap;gap:18px;justify-content:center;margin-top:8px}
+  .a-card{width:150px;box-sizing:border-box;background:#161622;border:2px solid #333348;border-radius:10px;padding:12px 10px 10px;cursor:pointer;text-align:center}
   .a-card.on{border-color:#8b5cf6;box-shadow:0 0 18px #8b5cf699}
-  .a-card h3{margin:0 0 6px;color:#c4b5fd} .a-tag{display:inline-block;border:1px solid #8b5cf6;color:#c4b5fd;font-size:11px;padding:2px 8px}
-  .a-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:10px 0;font-size:12px;color:#93c5fd}
-  .a-card p{margin:6px 0;font-size:12px;line-height:1.4}
+  .a-portrait{width:120px;height:120px;margin:0 auto 8px;border-radius:50%;overflow:hidden;border:2px solid #8b5cf6;background:#0f0f17}
+  .a-portrait svg{width:100%;height:100%;display:block}
+  .a-card h3{margin:0 0 6px;color:#c4b5fd;font-size:16px} .a-tag{display:inline-block;border:1px solid #8b5cf6;color:#c4b5fd;font-size:11px;padding:2px 8px}
   #a-hud{position:absolute;inset:0;pointer-events:none}
   #a-hud .p{background:#0f0f17cc;border:1px solid #8b5cf6;padding:6px 10px}
   #a-top{position:absolute;top:8px;left:50%;transform:translateX(-50%);white-space:pre}
+  #a-announce{position:absolute;top:52px;left:50%;transform:translateX(-50%);display:none;white-space:nowrap;font-size:26px;font-weight:900;letter-spacing:3px;padding:8px 28px;background:#0f0f17dd;border:2px solid currentColor;text-shadow:0 0 12px currentColor,0 2px 4px #000;z-index:4}
+  #a-announce.show{display:block;animation:a-banner .35s ease-out}
+  @keyframes a-banner{from{opacity:0;transform:translateX(-50%) translateY(-18px) scale(.9)}to{opacity:1;transform:translateX(-50%)}}
   #a-bot{position:absolute;bottom:10px;left:50%;width:max-content;transform:translateX(-50%);transform-origin:bottom center;display:flex;gap:12px;align-items:flex-end;pointer-events:auto}
   .a-bar{width:240px;height:16px;background:#222;position:relative;margin:2px 0} .a-bar i{position:absolute;left:0;top:0;bottom:0;transition:width .12s linear}
   .a-bar span{position:absolute;inset:0;text-align:center;font-size:11px;line-height:16px;text-shadow:0 0 2px #000}
@@ -213,13 +294,19 @@ const start = () => {
   #a-ui .a-slot .plus{position:absolute;left:50%;transform:translateX(-50%);top:-26px;width:24px;height:20px;min-width:0;padding:0;display:none;background:#8b5cf6;color:#fff;border:0;cursor:pointer}
   #a-hud #a-items{display:grid;grid-template-columns:repeat(3,38px);gap:5px;padding:6px}
   .a-item{width:38px;height:31px;box-sizing:border-box;border:1px dashed #444;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:12px}
-  .a-item.on{border-style:solid;background:#1a1a28}
+  .a-item.on{border-style:solid;background:#1a1a28} .a-item img{width:26px;height:26px;display:block;pointer-events:none}
+  #a-ui #a-shopbtn{grid-column:1/-1;min-width:0;padding:4px 6px;font-size:11px}
   #a-mm{position:absolute;right:10px;bottom:10px;border:2px solid #8b5cf6;border-radius:50%/50%;background:#0f0f17cc;transform-origin:bottom right}
-  #a-shop{position:absolute;left:10px;top:48px;display:none;pointer-events:auto;max-height:calc(100% - 170px);overflow:auto;z-index:2}
-  .a-shopgrid{display:grid;grid-template-columns:repeat(2,168px);gap:6px;margin-top:6px}
-  #a-ui #a-shop button{min-width:0;padding:6px 8px;text-align:left;font-size:11px;line-height:1.5}
-  #a-ui #a-shop button b{display:block;font-size:12px} #a-ui #a-shop button.off{opacity:.45}
-  #a-hud #a-tip{position:absolute;display:none;transform:translateX(-50%);width:max-content;max-width:250px;font-size:12px;line-height:1.4;white-space:pre-line;z-index:3}
+  #a-shop{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:none;pointer-events:auto;max-height:calc(100% - 60px);max-width:calc(100% - 24px);overflow:auto;z-index:6;padding:14px 16px;box-shadow:0 0 40px #000c,0 0 26px #8b5cf655}
+  .a-shophead{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:14px;color:#c4b5fd}
+  .a-shophead span{font-size:11px;color:#9ca3af;flex:1}
+  .a-shopgrid{display:grid;grid-template-columns:repeat(3,190px);gap:10px;margin-top:10px}
+  #a-ui #a-shop .a-shopgrid button{display:flex;gap:10px;align-items:center;min-width:0;padding:8px 10px;text-align:left;font-size:11px;line-height:1.5}
+  #a-ui #a-shop button.off{opacity:.45}
+  #a-shop button img{width:52px;height:52px;flex:none;pointer-events:none}
+  #a-shop button b{display:block;font-size:12px} #a-shop button em{display:block;font-style:normal;color:#facc15;margin-bottom:2px}
+  #a-ui #a-shop #a-shopx{min-width:0;width:28px;height:28px;padding:0;font-size:20px;line-height:1}
+  #a-hud #a-tip{position:absolute;display:none;transform:translateX(-50%);width:max-content;max-width:250px;font-size:12px;line-height:1.4;white-space:pre-line;z-index:7}
   .a-f{position:absolute;font-weight:bold;text-shadow:0 0 3px #000;transform:translate(-50%,-50%)}`;
   document.head.appendChild(css);
   const ui = document.createElement("div"); ui.id = "a-ui"; document.body.appendChild(ui);
@@ -287,17 +374,14 @@ const start = () => {
   function championSelect({ roster, you }) {
     let choice = CHAMPION_IDS[0], lockedIn = false, launched = false;
     const isClient = net.role === "client", deadline = Date.now() + SELECT_SECONDS * 1000, picks = new Map();
-    const percent = value => value.toFixed(2);
     const cards = CHAMPION_IDS.map(id => {
-      const champion = CHAMPIONS[id], base = champion.base;
-      return `<div class=a-card data-id=${id}><h3>${champion.name}${champion.title ? ", " + champion.title : ""}</h3><span class=a-tag>${champion.role}</span>
-        <div class=a-stats><span>HP ${base.hp}</span><span>Mana ${base.mana}</span><span>AD ${base.ad}</span><span>AS ${percent(base.as)}</span><span>MS ${base.ms}</span><span>Range ${champion.range}</span></div>
-        ${champion.abilities.map((ability, i) => `<p><b>[${binds["s" + (i + 1)].toUpperCase()}] ${ability.name}</b><br>${ability.desc}</p>`).join("")}</div>`;
+      const champion = CHAMPIONS[id];
+      return `<div class=a-card data-id=${id}><div class=a-portrait>${PORTRAITS[id]}</div><h3>${champion.name}</h3><span class=a-tag>${champion.role}</span></div>`;
     }).join("");
     const s = screen(`<h2>CHAMPION SELECT</h2><div id=timer></div><button id=lockin>Lock In / Enter Arena</button><div id=status></div><div class=a-cards>${cards}</div>`);
     s.classList.add("a-select");
     const cardElements = [...s.querySelectorAll(".a-card")], lockButton = s.querySelector("#lockin"), status = s.querySelector("#status");
-    status.textContent = `You are on the ${roster[you].team === 0 ? "Cyan" : "Red"} team.`;
+    status.textContent = `You are on the ${roster[you].team === 0 ? "Blue" : "Red"} team.`;
     const highlight = () => cardElements.forEach(card => card.classList.toggle("on", card.dataset.id === choice));
     const sendPick = () => {
       if (isClient && net.hostConn && net.hostConn.open) net.hostConn.send({ type: "pick", champion: choice, locked: lockedIn });
@@ -426,6 +510,7 @@ const start = () => {
     const hex = color => "#" + color.toString(16).padStart(6, "0");
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const sideOf = team => (team === 0 ? -1 : 1);
+    const teamName = team => (team === 0 ? "BLUE" : "RED");
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(1.75, window.devicePixelRatio || 1));
@@ -625,7 +710,7 @@ const start = () => {
     const onPad = hero => Math.hypot(hero.x - pads[hero.team].x, hero.z - pads[hero.team].z) < FOUNTAIN_RADIUS;
 
     let units = [], projectiles = [], zones = [], over = false, winnerTeam = null, time = 0, waveTimer = FIRST_WAVE, wave = 0, locked = false;
-    let nextId = 1, shake = 0, player = null, eventQueue = [];
+    let nextId = 1, shake = 0, player = null, eventQueue = [], bannerTimer = 0;
     const unitById = new Map(), camps = [], heroes = [], cores = [];
     const fx = [], floats = [], particles = [], ghosts = [];
 
@@ -665,15 +750,33 @@ const start = () => {
       for (let i = 0; i < 4; i++) arc(x, z, i * Math.PI / 2, radius, i % 2 ? 0x8b5cf6 : 0xff1744, .6, i * .08, 13);
       burst(x, 1.4, z, 0xff1744, 30, 14);
     };
-    const floatText = (x, z, text, color = "#fff", y = 3) => {
-      if (!cfg.dmg) return;
+    const nova = (x, z, radius) => {
+      ring(x, z, radius, 0xa78bfa, .7); ring(x, z, radius * .55, 0x67e8f9, .5);
+      for (let i = 0; i < 6; i++) arc(x, z, i * Math.PI / 3, radius, i % 2 ? 0x67e8f9 : 0xa78bfa, .6, i * .06, 9);
+      burst(x, 1.4, z, 0xa78bfa, 32, 14);
+    };
+    const floatText = (x, z, text, color = "#fff", y = 3, force = false) => {
+      if (!cfg.dmg && !force) return;
       const el = document.createElement("div"); el.className = "a-f"; el.textContent = text; el.style.color = color; hud.appendChild(el);
       floats.push({ el, x, y, z, t: 0 });
     };
     const animate = (id, key, duration) => { const unit = unitById.get(id); if (unit) unit[key] = duration; };
 
+    function chime() {
+      [[130.81, 0], [196, 160], [261.63, 320]].forEach(([freq, delay]) => setTimeout(() => {
+        beep(freq, 1.6, "sine", .3); beep(freq * 2, 1.1, "triangle", .08);
+      }, delay));
+      beep(65.4, 2, "sine", .35);
+    }
+    function showAnnouncement(text, color) {
+      bannerEl.textContent = text; bannerEl.style.color = color;
+      bannerEl.classList.remove("show"); void bannerEl.offsetWidth; bannerEl.classList.add("show");
+      chime();
+      clearTimeout(bannerTimer); bannerTimer = setTimeout(() => bannerEl.classList.remove("show"), ANNOUNCE_MS);
+    }
+
     const effects = {
-      ring, burst, slash, arc, streak, tempest,
+      ring, burst, slash, arc, streak, tempest, nova,
       sound: beep,
       shake: amount => { shake = Math.max(shake, amount); },
       swing: id => { const unit = unitById.get(id); if (unit) { unit.kick = .3; unit.aim = .45; } },
@@ -691,8 +794,10 @@ const start = () => {
         if (hp >= 1) floatText(x - 1.4, z, "+" + Math.round(hp) + " HP", "#4ade80", 3.4);
         if (mana >= 1) floatText(x + 1.4, z, "+" + Math.round(mana) + " MP", "#60a5fa", 3);
       },
-      recalled: heroId => { if (heroId === player.id) shopEl.style.display = "block"; },
-      tamper: () => floatText(player.x, player.z, "Integrity violation", "#f87171", 5)
+      recalled: heroId => { if (heroId === player.id) openShop(); },
+      tamper: () => floatText(player.x, player.z, "Integrity violation", "#f87171", 5),
+      announce: (text, color) => showAnnouncement(text, hex(color)),
+      momentum: (heroId, x, z, stacks) => { if (heroId === player.id) floatText(x, z, `Astral Momentum x${stacks}`, "#c4b5fd", 4.5); }
     };
     const emit = (name, ...args) => {
       if (!document.hidden) effects[name](...args);
@@ -763,6 +868,58 @@ const start = () => {
           return leg;
         });
         height = 4.2;
+      } else if (kind === "hero" && champion === "lyra") {
+        const robe = paint(0x4c1d95, .3), robeLight = paint(0x7c3aed, .4), gold = paint(0xfacc15, .55), skin = paint(0xe9d5ff, .1), eyeGlow = paint(0x67e8f9, 1);
+        rig.hips = pivot(model, 0, 1.75, 0);
+        part(rig.hips, geo("Cone", 1.15, 2, 8), robe, 0, -.4, 0);
+        part(rig.hips, geo("Torus", 1.12, .07, 6, 24), gold, 0, -1.4, 0).rotation.x = Math.PI / 2;
+        rig.legs = [-1, 1].map(side => {
+          const sash = pivot(rig.hips, side * .38, -.1, .45);
+          part(sash, geo("Box", .3, 1.2, .06), robeLight, 0, -.6, 0);
+          part(sash, geo("Box", .3, .07, .08), gold, 0, -1.2, 0);
+          return sash;
+        });
+        rig.torso = pivot(rig.hips, 0, .6, 0);
+        part(rig.torso, geo("Cylinder", .5, .78, 1, 8), robe, 0, .3, 0);
+        part(rig.torso, geo("Torus", .66, .06, 6, 20), gold, 0, -.15, 0).rotation.x = Math.PI / 2;
+        part(rig.torso, geo("Octahedron", .2), eyeGlow, 0, .35, .52);
+        part(rig.torso, geo("Cylinder", .62, .5, .25, 8), robeLight, 0, .85, 0);
+        const head = pivot(rig.torso, 0, 1.3, 0);
+        part(head, geo("Sphere", .36, 10, 8), skin, 0, 0, .04);
+        part(head, geo("Cone", .62, 1.1, 8), robeLight, 0, .28, -.12);
+        for (const side of [-1, 1]) part(head, geo("Box", .1, .05, .05), eyeGlow, side * .14, .04, .37, false);
+        part(head, geo("Octahedron", .08), eyeGlow, 0, .24, .33, false);
+        rig.halo = part(head, geo("Torus", .7, .035, 6, 28), gold, 0, .95, -.1, false);
+        rig.halo.rotation.x = Math.PI / 2;
+        rig.pauldrons = [-1, 1].map(side => {
+          const group = pivot(rig.torso, side * .7, .9, 0);
+          part(group, geo("Dodecahedron", .26, 0), gold);
+          part(group, geo("Octahedron", .17), eyeGlow, side * .16, .36, 0, false);
+          return group;
+        });
+        rig.arms = [-1, 1].map(side => {
+          const arm = pivot(rig.torso, side * .72, .78, 0);
+          part(arm, geo("Cylinder", .13, .26, .95, 6), robeLight, 0, -.5, 0);
+          part(arm, geo("Torus", .2, .045, 6, 12), gold, 0, -.95, 0).rotation.x = Math.PI / 2;
+          part(arm, geo("Sphere", .13, 6, 6), skin, 0, -1.05, 0);
+          return arm;
+        });
+        rig.weapon = pivot(rig.arms[1], 0, -1.05, .05);
+        rig.orb = pivot(rig.weapon, 0, -.45, 0);
+        part(rig.orb, geo("Sphere", .32, 10, 8), sharedBasic(0xe0f2fe), 0, 0, 0, false);
+        part(rig.orb, geo("Sphere", .6, 10, 8), sharedBasic(0x8b5cf6, .3, true), 0, 0, 0, false);
+        rig.orbRings = [0, 1].map(i => part(rig.orb, geo("Torus", .6 + i * .12, .03, 6, 24), sharedBasic(i ? 0xfacc15 : 0x67e8f9, .9, true), 0, 0, 0, false));
+        rig.cape = pivot(rig.torso, 0, .9, -.45);
+        part(rig.cape, geo("Box", .95, .9, .05), robeLight, 0, -.45, 0);
+        rig.capeTail = pivot(rig.cape, 0, -.9, 0);
+        part(rig.capeTail, geo("Box", 1.1, 1, .05), robe, 0, -.5, 0);
+        part(rig.capeTail, geo("Box", 1.12, .07, .07), gold, 0, -1, 0);
+        rig.motes = pivot(model, 0, 2.6, 0);
+        for (let k = 0; k < 5; k++) {
+          const angle = k * Math.PI * 2 / 5;
+          part(rig.motes, geo("Octahedron", .13), sharedBasic(k % 2 ? 0x67e8f9 : 0xc4b5fd, .95, true), Math.cos(angle) * 1.5, Math.sin(k * 1.7) * .4, Math.sin(angle) * 1.5, false);
+        }
+        height = 4.6;
       } else if (kind === "hero") {
         const violet = paint(0xa78bfa, 1), steel = paint(0x8087a8, .1);
         rig.hips = pivot(model, 0, 1.35, 0);
@@ -891,8 +1048,8 @@ const start = () => {
       visual.model.rotation.y = facing;
       const unit = {
         id: id === null ? nextId++ : id, kind, team, x, z, prevX: x, prevZ: z, netX: x, netZ: z, facing, vel: 0, stride: Math.random() * 6,
-        r: 1, maxHp: props.hp || 1, hp: props.hp || 1, dmg: 0, range: 0, cd: 0, rate: 1, speed: 0, slow: 0, knifeSlow: 0,
-        marks: {}, markTime: 0, markMesh: null, cleave: 0, spin: 0, dashFx: 0,
+        r: 1, maxHp: props.hp || 1, hp: props.hp || 1, dmg: 0, range: 0, cd: 0, rate: 1, speed: 0, slow: 0, knifeSlow: 0, stun: 0,
+        marks: {}, markTime: 0, markMesh: null, stunMesh: null, shieldMesh: null, cleave: 0, spin: 0, dashFx: 0,
         kick: 0, aim: 0, flash: 0, flashing: false, aimId: 0, root, ...visual, ...props
       };
       if (kind === "tower") {
@@ -912,7 +1069,12 @@ const start = () => {
     }
 
     const hostile = (a, b) => !b.dead && a.team !== b.team && ((a.team !== 2 && b.team !== 2) || a.kind === "hero" || b.kind === "hero");
-    const open = unit => !(unit.prot && !unit.prot.dead);
+    // Outer towers are always open; inner towers need their outer, the guardian needs one cleared lane, the core needs the guardian.
+    const open = unit => {
+      if (unit.tier === "inner" || unit.tier === "core") return unit.prot.dead;
+      if (unit.tier === "guard") return unit.gate.some(tower => tower.dead);
+      return true;
+    };
     const isStructure = unit => unit.kind === "tower" || unit.kind === "core";
     const nearest = (from, range, predicate = () => true) => {
       let best = null, bestDistance = range;
@@ -920,6 +1082,15 @@ const start = () => {
         if (!hostile(from, other) || !predicate(other)) continue;
         const d = dist(from, other) - other.r;
         if (d < bestDistance) { bestDistance = d; best = other; }
+      }
+      return best;
+    };
+    const nextStructure = (team, from) => {
+      let best = null, bestDistance = 1e9;
+      for (const unit of units) {
+        if (unit.team !== team || unit.dead || !isStructure(unit) || !open(unit)) continue;
+        const d = dist(from, unit);
+        if (d < bestDistance) { bestDistance = d; best = unit; }
       }
       return best;
     };
@@ -949,13 +1120,27 @@ const start = () => {
       return Math.hypot(point.x - ax - dx * t, point.z - az - dz * t);
     };
 
-    function createShotMesh(color, size, knife = false, angle = 0) {
-      if (knife) {
+    // shape: 0 homing/orb sphere, 1 knife, 2 Vexar bolt, 3 Lyra lance.
+    function createShotMesh(color, size, shape = 0, angle = 0) {
+      if (shape === 1) {
         const group = pivot(scene, 0, 1.7, 0);
         [[.22, 1.4, sharedBasic(0xffe4e6)], [.5, 2.1, sharedBasic(color, .4, true)]].forEach(([width, length, material]) => {
           const blade = part(group, geo("Cone", width, length, 4), material, 0, 0, 0, false);
           blade.rotation.x = Math.PI / 2; blade.scale.z = .35;
         });
+        group.rotation.y = angle; return group;
+      }
+      if (shape === 2 || shape === 3) {
+        const group = pivot(scene, 0, 1.8, 0);
+        if (shape === 2) {
+          part(group, geo("Sphere", size, 10, 8), sharedBasic(0xf5d0fe), 0, 0, 0, false);
+          part(group, geo("Sphere", size * 1.8, 10, 8), sharedBasic(color, .35, true), 0, 0, 0, false);
+          part(group, geo("Cone", size * 1.5, 3.2, 8), sharedBasic(color, .45, true), 0, 0, -1.6, false).rotation.x = -Math.PI / 2;
+        } else {
+          part(group, geo("Cone", size * .75, 4.4, 6), sharedBasic(0xecfeff), 0, 0, 0, false).rotation.x = Math.PI / 2;
+          part(group, geo("Cone", size * 1.5, 4.8, 6), sharedBasic(color, .35, true), 0, 0, -.2, false).rotation.x = Math.PI / 2;
+          part(group, geo("Torus", size * 1.6, .06, 6, 20), sharedBasic(0xc4b5fd, .8, true), 0, 0, -1.2, false);
+        }
         group.rotation.y = angle; return group;
       }
       const mesh = part(scene, geo("Sphere", size, 8, 8), sharedBasic(color), 0, 1.8, 0, false);
@@ -981,6 +1166,13 @@ const start = () => {
       return dealt;
     }
 
+    function applyStun(target, duration) {
+      if (target.dead || isStructure(target) || !open(target)) return;
+      target.stun = Math.max(target.stun, duration);
+      if (target.kind === "hero") { target.recall = 0; target.dash = null; endDashCharge(target); }
+      emit("burst", target.x, target.h + 1, target.z, 0xfde047, 8, 5); emit("sound", 700, .12, "triangle", .1, -250);
+    }
+
     function endDashCharge(hero) {
       if (!(hero.b.charge > 0)) return;
       hero.b.charge = 0; hero.st.setCd(2, hero.chargeCooldown);
@@ -992,11 +1184,14 @@ const start = () => {
       if (target.kind === "tower" || target.kind === "core") {
         emit("shake", 1.4); emit("ring", target.x, target.z, 14, color, .9);
         emit("burst", target.x, 4, target.z, color, 40, 14); emit("sound", 90, .6, "sawtooth", .3, -50);
+        if (target.kind === "tower") emit("announce", `${teamName(target.team)} ${target.label} DESTROYED!`, color);
       } else emit("burst", target.x, 1, target.z, color, 12, 7);
       if (target.kind === "hero") {
         emit("shake", .5); target.deaths++; target.respawn = 5 + target.st.level * 1.5;
         target.root.visible = false; target.target = null; target.moveTo = null; target.recall = 0;
         target.dash = null; target.b.edge = 0; endDashCharge(target);
+        if (target.b.echo > 0) { target.b.echo = 0; target.st.setCd(2, target.echoCooldown); }
+        target.b.blink = 0; target.stun = 0;
         target.marks = {}; target.markTime = 0; target.slow = 0; target.knifeSlow = 0;
         emit("sound", 200, .4, "sawtooth", .2, -150);
       }
@@ -1027,12 +1222,14 @@ const start = () => {
     }
 
     for (const team of [0, 1]) {
-      const side = sideOf(team);
-      const core = spawn("core", team, side * CORE_X, 0, { hp: 4000, r: 3.5 }); cores.push(core);
-      core.prot = spawn("tower", team, side * GUARD_X, 0, { hp: 2600, r: 1.8, range: 19, dmg: 110, rate: .8 });
+      const side = sideOf(team), inners = [];
+      const core = spawn("core", team, side * CORE_X, 0, { hp: 4000, r: 3.5, tier: "core", label: "AETHER CORE" });
+      const guard = spawn("tower", team, side * GUARD_X, 0, { hp: 2600, r: 1.8, range: 19, dmg: 110, rate: .8, tier: "guard", gate: inners, label: "CORE GUARDIAN" });
+      core.prot = guard; cores.push(core);
       for (const lane of [-1, 1]) {
-        const outer = spawn("tower", team, side * 70, lane * laneZ(side * 70), { hp: 2200, r: 1.8, range: 17, dmg: 90, rate: .8 });
-        spawn("tower", team, side * 112, lane * laneZ(side * 112), { hp: 2400, r: 1.8, range: 17, dmg: 95, rate: .8, prot: outer });
+        const laneName = lane < 0 ? "TOP" : "BOTTOM";
+        const outer = spawn("tower", team, side * 70, lane * laneZ(side * 70), { hp: 2200, r: 1.8, range: 17, dmg: 90, rate: .8, tier: "outer", label: `OUTER ${laneName} TOWER` });
+        inners.push(spawn("tower", team, side * 112, lane * laneZ(side * 112), { hp: 2400, r: 1.8, range: 17, dmg: 95, rate: .8, tier: "inner", prot: outer, label: `INNER ${laneName} TOWER` }));
       }
     }
     for (const [campX, campZ] of [[-42, 0], [42, 0], [0, 38], [0, -38], [-75, 22], [-75, -22], [75, 22], [75, -22]]) {
@@ -1069,6 +1266,7 @@ const start = () => {
     }
 
     function minionStep(unit, dt) {
+      if (unit.stun > 0) return;
       const speed = unit.speed * slowFactor(unit);
       let foe = unit.focus && !unit.focus.dead && open(unit.focus) && dist(unit, unit.focus) - unit.focus.r < MINION_AGGRO + 2 ? unit.focus : null;
       unit.scan -= dt;
@@ -1085,10 +1283,7 @@ const start = () => {
       const direction = unit.team === 0 ? 1 : -1, last = unit.path.length - 1;
       while (unit.wp < last && (unit.path[unit.wp].x - unit.x) * direction <= 1.5) unit.wp++;
       let goal = unit.path[unit.wp];
-      if (unit.wp === last) {
-        const enemyCore = cores[1 - unit.team];
-        if (!open(enemyCore)) goal = enemyCore.prot;
-      }
+      if (unit.wp === last) goal = nextStructure(1 - unit.team, unit) || goal;
       moveToward(unit, goal.x, goal.z, speed, dt);
     }
 
@@ -1112,7 +1307,7 @@ const start = () => {
       const beam = part(recall, geo("Cylinder", 1.6, 1.6, 7, 20, 1, true), sharedBasic(0x8b5cf6, .16, true), 0, 3.5, 0, false);
       const edge = flatRing(hero.root, 1.5, 1.85, sharedBasic(0xff1744, .75, true), .27);
       orbit.visible = aura.visible = recall.visible = edge.visible = false;
-      hero.visuals = { orbit, aura, flame, orbs, recall, segments, beam, edge, ghostTimer: 0, trailTimer: 0, sparkTimer: 0 };
+      hero.visuals = { orbit, aura, flame, orbs, recall, segments, beam, edge, ghostTimer: 0, trailTimer: 0, sparkTimer: 0, momentumTimer: 0, clone: null };
     }
 
     roster.forEach(entry => {
@@ -1121,11 +1316,14 @@ const start = () => {
       const hero = spawn("hero", entry.team, side * FOUNTAIN_X, offsetZ, {
         r: 1, champion, range: kit.range, st: new Stats(champion), isBot: !entry.human, lane: entry.lane, kills: 0, deaths: 0, cs: 0, respawn: 0,
         melee: kit.melee, recall: 0, rate: 1, dmg: 0, target: null, targetId: 0, moveTo: null, retreat: false, input: { x: 0, z: 0 },
-        dash: null, chargeCooldown: 0, wantedItem: null
+        dash: null, chargeCooldown: 0, echoCooldown: 0, wantedItem: null
       });
-      hero.b = { as: 0, asM: 0, ms: 0, msM: 0, ult: 0, ultAs: 0, ultMs: 0, ad: 0, edge: 0, edgeRank: 0, charge: 0 };
+      hero.b = {
+        as: 0, asM: 0, ms: 0, msM: 0, ult: 0, ultAs: 0, ultMs: 0, ad: 0, edge: 0, edgeRank: 0, charge: 0,
+        momentum: 0, echo: 0, echoX: 0, echoZ: 0, blink: 0
+      };
       hero.pad = { t: 0, hp: 0, mp: 0 };
-      hero.st.upgrade(entry.human ? 2 : 0);
+      hero.st.upgrade(entry.human && champion !== "lyra" ? 2 : 0);
       if (isClient) hero.st = createStatsView(hero.st.snapshot());
       createHeroVisuals(hero); heroes.push(hero);
     });
@@ -1133,13 +1331,29 @@ const start = () => {
     const playerKit = CHAMPIONS[player.champion];
     let camX = player.x, camZ = player.z, trackedX = player.x, trackedZ = player.z, trackedDead = false;
 
+    const recastTime = hero => (hero.champion === "lyra" ? hero.b.echo : hero.champion === "kaelen" ? hero.b.charge : 0);
     const attackSpeedOf = hero => hero.st.as * (1 + (hero.b.as > 0 ? hero.b.asM : 0) + (hero.b.ult > 0 ? hero.b.ultAs : 0));
-    const moveSpeedOf = hero => hero.st.ms * (1 + (hero.b.ms > 0 ? hero.b.msM * hero.b.ms / 3 : 0) + (hero.b.ult > 0 ? hero.b.ultMs : 0)) * slowFactor(hero);
+    const moveSpeedOf = hero => hero.st.ms * (1 + (hero.b.ms > 0 ? hero.b.msM * hero.b.ms / 3 : 0) + (hero.b.ult > 0 ? hero.b.ultMs : 0)
+      + (hero.b.blink > 0 ? ECHO_SPEED : 0) + hero.b.momentum * MOMENTUM_SPEED) * slowFactor(hero);
+
+    function boltImpact(bolt, target) {
+      const hero = bolt.src;
+      hurt(target, bolt.dmg, hero);
+      applyStun(target, STUN_TIME);
+      if (!hero.dead) {
+        hero.b.as = 5; hero.b.asM = .4 + .15 * (bolt.rank - 1);
+        emit("ring", hero.x, hero.z, 3.5, 0xa78bfa, .5);
+      }
+      emit("burst", target.x, 1.6, target.z, 0xc084fc, 16, 9); emit("ring", target.x, target.z, 3, 0xc084fc, .4);
+      emit("sound", 360, .25, "sawtooth", .15, 300);
+    }
 
     const vexarCasts = [
-      (hero, rank) => {
-        hero.b.as = 5; hero.b.asM = .4 + .15 * (rank - 1);
-        emit("ring", hero.x, hero.z, 3.5, 0xa78bfa, .5); emit("sound", 300, .3, "sawtooth", .15, 500);
+      (hero, rank, tx, tz) => {
+        const aim = aimDirection(hero, tx, tz), angle = Math.atan2(aim.x, aim.z);
+        const bolt = { id: nextId++, bolt: true, x: hero.x, y: 1.8, z: hero.z, dx: aim.x, dz: aim.z, angle, left: SKILLSHOT_RANGE, speed: BOLT_SPEED, src: hero, color: 0xc084fc, size: .5, rank, dmg: 45 + 30 * rank + hero.st.ad * .7 };
+        bolt.mesh = createShotMesh(bolt.color, bolt.size, 2, angle); bolt.mesh.position.set(bolt.x, bolt.y, bolt.z); projectiles.push(bolt);
+        hero.facing = angle; emit("swing", hero.id); emit("sound", 260, .25, "sawtooth", .15, 600);
       },
       (hero, rank) => {
         hero.b.ms = 3; hero.b.msM = .35 + .06 * (rank - 1);
@@ -1164,7 +1378,7 @@ const start = () => {
         for (const offset of KNIFE_SPREAD) {
           const angle = heading + offset;
           const knife = { id: nextId++, knife: true, x: hero.x, y: 1.7, z: hero.z, dx: Math.sin(angle), dz: Math.cos(angle), angle, left: VOLLEY_RANGE, speed: 40, src: hero, color: 0xf43f5e, size: .25, dmg: damage, hits };
-          knife.mesh = createShotMesh(knife.color, knife.size, true, angle); knife.mesh.position.set(knife.x, knife.y, knife.z); projectiles.push(knife);
+          knife.mesh = createShotMesh(knife.color, knife.size, 1, angle); knife.mesh.position.set(knife.x, knife.y, knife.z); projectiles.push(knife);
         }
         hero.facing = heading; emit("swing", hero.id); emit("sound", 820, .18, "sawtooth", .12, -500);
       },
@@ -1194,15 +1408,49 @@ const start = () => {
       }
     ];
 
+    const lyraCasts = [
+      (hero, rank, tx, tz) => {
+        const aim = aimDirection(hero, tx, tz), angle = Math.atan2(aim.x, aim.z);
+        const lance = { id: nextId++, lance: true, x: hero.x, y: 1.8, z: hero.z, dx: aim.x, dz: aim.z, angle, left: SKILLSHOT_RANGE, speed: LANCE_SPEED, src: hero, color: 0x67e8f9, size: .45, dmg: 50 + 25 * rank + LANCE_AP_RATIO * hero.st.ap, hits: new Set() };
+        lance.mesh = createShotMesh(lance.color, lance.size, 3, angle); lance.mesh.position.set(lance.x, lance.y, lance.z); projectiles.push(lance);
+        hero.facing = angle; emit("swing", hero.id); emit("sound", 620, .25, "sine", .15, 500);
+      },
+      (hero, rank) => {
+        zones.push({ id: nextId++, kind: 1, x: hero.x, z: hero.z, r: SNARE_RADIUS, t: SNARE_DELAY, tick: 0, src: hero, rank, ...createSnareMesh(hero.x, hero.z, SNARE_RADIUS) });
+        emit("sound", 260, .35, "sine", .16, 500);
+      },
+      (hero, rank, tx, tz, { cooldown, recast }) => {
+        if (recast) {
+          emit("burst", hero.x, 1.5, hero.z, 0xa78bfa, 24, 10);
+          hero.x = hero.b.echoX; hero.z = hero.b.echoZ; hero.recall = 0;
+          hero.b.echo = 0; hero.b.blink = ECHO_SPEED_TIME;
+          emit("burst", hero.x, 1.5, hero.z, 0x7c3aed, 30, 12); emit("ring", hero.x, hero.z, 5, 0xa78bfa, .5);
+          emit("shake", .3); emit("sound", 480, .3, "triangle", .16, 500);
+          return;
+        }
+        hero.b.echo = ECHO_TIME; hero.b.echoX = hero.x; hero.b.echoZ = hero.z; hero.echoCooldown = cooldown; hero.st.setCd(2, 0);
+        emit("ring", hero.x, hero.z, 3, 0x7c3aed, .5); emit("burst", hero.x, 1.5, hero.z, 0x7c3aed, 16, 8); emit("sound", 300, .3, "sine", .15, -120);
+      },
+      (hero, rank) => {
+        const damage = 100 + 90 * rank + hero.st.ap;
+        for (const enemy of units) {
+          if (!hostile(hero, enemy) || !open(enemy) || dist(hero, enemy) - enemy.r > NOVA_RADIUS) continue;
+          hurt(enemy, damage, hero);
+          if (!enemy.dead && !isStructure(enemy)) enemy.slow = 2;
+        }
+        emit("nova", hero.x, hero.z, NOVA_RADIUS); emit("shake", .8); emit("sound", 150, .7, "sawtooth", .22, 450);
+      }
+    ];
+    const castTable = { vexar: vexarCasts, kaelen: kaelenCasts, lyra: lyraCasts };
+
     function cast(hero, slot, tx, tz) {
-      if (over || hero.dead || (!hero.isBot && locked)) return;
+      if (over || hero.dead || hero.stun > 0 || (!hero.isBot && locked)) return;
       const stats = hero.st, rank = stats.rank(slot), ability = CHAMPIONS[hero.champion].abilities[slot];
-      const recast = slot === 2 && hero.b.charge > 0;
+      const recast = slot === 2 && recastTime(hero) > 0;
       if (!rank || (!recast && (stats.cd(slot) > 0 || !stats.useMana(ability.cost)))) return;
       const cooldown = ability.cooldown - (slot < 3 ? rank : rank * 8);
       stats.setCd(slot, cooldown);
-      const casts = hero.champion === "kaelen" ? kaelenCasts : vexarCasts;
-      casts[slot](hero, rank, tx, tz, { cooldown, recast });
+      castTable[hero.champion][slot](hero, rank, tx, tz, { cooldown, recast });
     }
 
     function dashStep(hero, dt) {
@@ -1243,9 +1491,40 @@ const start = () => {
       return { mesh: group, disc, layers };
     }
 
+    function createSnareMesh(x, z, radius) {
+      const group = pivot(scene, x, 0, z);
+      const disc = part(group, geo("Circle", radius, 48), sharedBasic(0x7c3aed, .2, true), 0, .24, 0, false); disc.rotation.x = -Math.PI / 2;
+      flatRing(group, radius - .3, radius, sharedBasic(0xc4b5fd, .95, true), .27, 64);
+      const spin = pivot(group, 0, .3, 0);
+      flatRing(spin, radius * .62, radius * .62 + .18, sharedBasic(0x67e8f9, .8, true), 0, 48);
+      for (let k = 0; k < 6; k++) {
+        const angle = k * Math.PI / 3;
+        part(spin, geo("Box", .2, .05, radius * .5), sharedBasic(0xe9d5ff, .85, true), Math.sin(angle) * radius * .33, 0, Math.cos(angle) * radius * .33, false).rotation.y = angle;
+      }
+      return { mesh: group, disc, layers: [], spin };
+    }
+
     function detonate(orb) {
-      zones.push({ id: nextId++, x: orb.x, z: orb.z, r: RIFT_RADIUS, t: 2, tick: 0, src: orb.src, rank: orb.rank, ...createZoneMesh(orb.x, orb.z, RIFT_RADIUS) });
+      zones.push({ id: nextId++, kind: 0, x: orb.x, z: orb.z, r: RIFT_RADIUS, t: 2, tick: 0, src: orb.src, rank: orb.rank, ...createZoneMesh(orb.x, orb.z, RIFT_RADIUS) });
       emit("ring", orb.x, orb.z, RIFT_RADIUS, 0xe879f9, .4); emit("burst", orb.x, 1, orb.z, 0xe879f9, 18, 9); emit("sound", 120, .4, "sawtooth", .2, -60);
+    }
+
+    function snareBurst(zone) {
+      const hero = zone.src, damage = 60 + 35 * zone.rank + SNARE_AP_RATIO * hero.st.ap;
+      for (const enemy of units) {
+        if (!hostile(hero, enemy) || !open(enemy) || Math.hypot(enemy.x - zone.x, enemy.z - zone.z) > zone.r + enemy.r * .5) continue;
+        hurt(enemy, damage, hero);
+        applyStun(enemy, STUN_TIME);
+      }
+      emit("ring", zone.x, zone.z, zone.r, 0xc4b5fd, .5); emit("burst", zone.x, 1.2, zone.z, 0x8b5cf6, 26, 12);
+      emit("shake", .5); emit("sound", 190, .4, "sawtooth", .2, -80);
+    }
+
+    function gainMomentum(hero) {
+      if (hero.dead) return;
+      hero.b.momentum = Math.min(MOMENTUM_MAX, hero.b.momentum + 1);
+      emit("momentum", hero.id, hero.x, hero.z, hero.b.momentum);
+      emit("ring", hero.x, hero.z, 2.4, 0xc4b5fd, .4);
     }
 
     const applyLifesteal = (hero, dealt) => { if (!hero.dead && hero.st.lifesteal > 0) hero.st.heal(dealt * hero.st.lifesteal); };
@@ -1270,7 +1549,8 @@ const start = () => {
         applyLifesteal(hero, hurt(target, damage, hero, crit)); stats.gainMana(AUTO_MANA);
         return;
       }
-      const main = shoot(hero, target, damage, hero.b.as > 0 ? 0xe879f9 : 0xa78bfa, crit);
+      const shotColor = hero.champion === "lyra" ? 0x67e8f9 : hero.b.as > 0 ? 0xe879f9 : 0xa78bfa;
+      const main = shoot(hero, target, damage, shotColor, crit);
       main.refund = AUTO_MANA; main.basic = true;
       if (hero.b.as > 0) shoot(hero, target, damage * .3, 0xf0abfc, false, 40).basic = true;
       emit("sound", crit ? 700 : 520, .06, "square", .08, -200);
@@ -1280,7 +1560,16 @@ const start = () => {
       const stats = hero.st, isHero = foe.kind === "hero", gap = distance - foe.r;
       if (hero.champion === "vexar") {
         if (isHero) { cast(hero, 2, foe.x, foe.z); if (stats.hp < stats.maxHp * .7) cast(hero, 3); }
-        cast(hero, 0); if (distance > 8) cast(hero, 1);
+        if ((isHero || stats.mana > stats.maxMana * .5) && gap < SKILLSHOT_RANGE - 3) cast(hero, 0, foe.x, foe.z);
+        if (distance > 8) cast(hero, 1);
+        return;
+      }
+      if (hero.champion === "lyra") {
+        if (hero.b.echo > 0 && stats.hp < stats.maxHp * .4) cast(hero, 2);
+        else if (hero.b.echo <= 0 && isHero && stats.hp < stats.maxHp * .75 && gap < 9) cast(hero, 2);
+        if ((isHero || stats.mana > stats.maxMana * .6) && gap < SKILLSHOT_RANGE - 3) cast(hero, 0, foe.x, foe.z);
+        if (gap < SNARE_RADIUS - 1 && (isHero || stats.mana > stats.maxMana * .7)) cast(hero, 1);
+        if (isHero && gap < NOVA_RADIUS - 2) cast(hero, 3);
         return;
       }
       if (isHero || stats.mana > stats.maxMana * .6) cast(hero, 0, foe.x, foe.z);
@@ -1296,6 +1585,7 @@ const start = () => {
       if (stats.buy(hero.wantedItem)) hero.wantedItem = null;
       if (stats.hp < stats.maxHp * .35) hero.retreat = true;
       if (hero.retreat) {
+        if (hero.champion === "lyra" && hero.b.echo > 0) cast(hero, 2);
         if (dist(hero, home) > 5) moveToward(hero, home.x, home.z, moveSpeedOf(hero), dt);
         if (stats.hp >= stats.maxHp * .9) hero.retreat = false;
         return;
@@ -1313,7 +1603,7 @@ const start = () => {
       }
       const direction = -side;
       if (hero.x * direction >= MINION_START - 2) {
-        const enemyCore = cores[1 - hero.team], goal = open(enemyCore) ? enemyCore : enemyCore.prot;
+        const goal = nextStructure(1 - hero.team, hero) || cores[1 - hero.team];
         moveToward(hero, goal.x, goal.z, moveSpeedOf(hero), dt);
       } else {
         const x = clamp(hero.x + direction * 14, -MINION_START, MINION_START);
@@ -1372,11 +1662,19 @@ const start = () => {
         return;
       }
       stats.tick(dt);
-      for (const key of ["as", "ms", "ult", "ad", "edge"]) hero.b[key] = Math.max(0, hero.b[key] - dt);
+      for (const key of ["as", "ms", "ult", "ad", "edge", "blink"]) hero.b[key] = Math.max(0, hero.b[key] - dt);
       if (hero.b.charge > 0) {
         if (hero.b.charge <= dt) endDashCharge(hero); else hero.b.charge -= dt;
       }
+      if (hero.b.echo > 0) {
+        hero.b.echo -= dt;
+        if (hero.b.echo <= 0) {
+          hero.b.echo = 0; stats.setCd(2, hero.echoCooldown);
+          emit("burst", hero.b.echoX, 1.5, hero.b.echoZ, 0x7c3aed, 14, 7);
+        }
+      }
       if (onPad(hero)) fountain(hero, dt);
+      if (hero.stun > 0) return;
       if (hero.dash) dashStep(hero, dt);
       else if (hero.isBot) botThink(hero, dt);
       else controlHero(hero, dt);
@@ -1395,9 +1693,9 @@ const start = () => {
       }
       if (command.name === "target") {
         const target = unitById.get(command.id);
-        if (target && hostile(hero, target)) { hero.target = target; hero.moveTo = null; hero.recall = 0; }
+        if (target && hostile(hero, target) && open(target)) { hero.target = target; hero.moveTo = null; hero.recall = 0; }
       }
-      if (command.name === "recall" && !onPad(hero) && hero.recall <= 0 && !hero.dash) {
+      if (command.name === "recall" && !onPad(hero) && hero.recall <= 0 && !hero.dash && hero.stun <= 0) {
         hero.recall = RECALL_TIME; hero.target = null; hero.moveTo = null;
         emit("sound", 240, .5, "sine", .12, 300);
       }
@@ -1431,24 +1729,31 @@ const start = () => {
       if (!allowed) return;
       issue({ name: "upgrade", slot }); beep(880, .15, "triangle", .12);
     };
+    const isLockedStructure = unit => isStructure(unit) && !open(unit);
+    function showInvulnerable(target) {
+      floatText(target.x, target.z, "🛡 INVULNERABLE", "#93c5fd", target.h + 2, true);
+      ring(target.x, target.z, target.r + 3, 0x93c5fd, .5); beep(220, .18, "triangle", .12, -60);
+    }
 
     let aiming = null, spaceTargetId = 0;
     const castAtCursor = slot => { const point = groundAt(); issue({ name: "cast", slot, x: point.x, z: point.z }); };
     const canAim = slot => {
       const stats = player.st;
-      const ready = (slot === 2 && player.b.charge > 0) || (stats.cd(slot) <= 0 && stats.mana >= playerKit.abilities[slot].cost);
-      return !player.dead && !over && stats.rank(slot) > 0 && ready;
+      const ready = (slot === 2 && recastTime(player) > 0) || (stats.cd(slot) <= 0 && stats.mana >= playerKit.abilities[slot].cost);
+      return !player.dead && !over && player.stun <= 0 && stats.rank(slot) > 0 && ready;
     };
     const lockHovered = () => {
       if (player.dead || over) return;
       const target = pick(), id = target ? target.id : 0;
-      if (id && id !== spaceTargetId) issue({ name: "target", id });
+      if (id && id !== spaceTargetId) {
+        if (isLockedStructure(target)) showInvulnerable(target); else issue({ name: "target", id });
+      }
       spaceTargetId = id;
     };
 
     addEventListener("keydown", e => {
       const key = e.key.toLowerCase(); keys[key] = true;
-      if (key === "escape") aiming = null;
+      if (key === "escape") { aiming = null; closeShop(); }
       const slot = [binds.s1, binds.s2, binds.s3, binds.s4].indexOf(key);
       if (slot >= 0) {
         if (e.ctrlKey) { e.preventDefault(); upgradeSkill(slot); }
@@ -1457,8 +1762,8 @@ const start = () => {
       }
       if (key === " ") { e.preventDefault(); if (!e.repeat) { spaceTargetId = 0; lockHovered(); } }
       if (key === binds.recall && !e.repeat && !player.dead && !over) {
-        if (onPad(player)) shopEl.style.display = shopEl.style.display === "block" ? "none" : "block";
-        else { shopEl.style.display = "none"; issue({ name: "recall" }); }
+        if (onPad(player)) { if (shopEl.style.display === "block") closeShop(); else openShop(); }
+        else { closeShop(); issue({ name: "recall" }); }
       }
       if (key === "y") cfg.lock = !cfg.lock;
     });
@@ -1477,6 +1782,7 @@ const start = () => {
       e.preventDefault(); mouse.x = e.clientX; mouse.y = e.clientY;
       if (aiming) { aiming = null; return; }
       const target = pick(), point = groundAt();
+      if (target && isLockedStructure(target)) { showInvulnerable(target); return; }
       issue(target ? { name: "target", id: target.id } : { name: "move", x: point.x, z: point.z });
       ring(point.x, point.z, 1.2, target ? 0xef4444 : 0xffffff, .3);
     });
@@ -1492,22 +1798,31 @@ const start = () => {
       `<div class=a-slot><button class=plus>+</button><div class=a-ab data-i=${i}><span class=cost>${ability.cost}</span><span class=k></span><span class=pips></span><div class=cd></div><span class=badge></span></div></div>`).join("");
     const shopMarkup = ITEM_IDS.map(id => {
       const item = ITEMS[id];
-      return `<button data-b=${id}><b style="color:${item.color}">${item.name}</b>${item.price}g<br>${describeItem(item).join("<br>")}</button>`;
+      return `<button data-b=${id}><img src="${itemIconUri(id)}" alt="" draggable="false"><span><b style="color:${item.color}">${item.name}</b><em>${item.price}g</em>${describeItem(item).join("<br>")}</span></button>`;
     }).join("");
-    hud.innerHTML = `<div id=a-top class=p></div>
+    hud.innerHTML = `<div id=a-top class=p></div><div id=a-announce></div>
       <div id=a-bot><div class=p><div style="font-size:18px;color:#c4b5fd">LV <b id=lv>1</b> <span style="font-size:13px">${playerKit.name}</span></div><div class=a-bar><i id=hpb style="background:#22c55e"></i><span id=hpt></span></div><div class=a-bar><i id=mpb style="background:#3b82f6"></i><span id=mpt></span></div><div class=a-bar style="height:8px"><i id=xpb style="background:#a855f7"></i></div><div id=kda></div><div id=gold style="color:#facc15"></div></div>
-      <div id=a-abilities>${abilityMarkup}</div><div id=a-items class=p>${"<div class=a-item></div>".repeat(MAX_ITEMS)}</div></div>
+      <div id=a-abilities>${abilityMarkup}</div><div id=a-items class=p>${"<div class=a-item></div>".repeat(MAX_ITEMS)}<button id=a-shopbtn>SHOP [${binds.recall.toUpperCase()}]</button></div></div>
       <canvas id=a-mm width=200 height=120></canvas>
-      <div id=a-shop class=p><b>SHOP (fountain only, ${binds.recall.toUpperCase()} toggles)</b><div class=a-shopgrid>${shopMarkup}</div></div>
+      <div id=a-shop class=p><div class=a-shophead><b>SHOP</b><span>fountain only, ${binds.recall.toUpperCase()} or Esc closes</span><button id=a-shopx>×</button></div><div class=a-shopgrid>${shopMarkup}</div></div>
       <div id=a-tip class=p></div>`;
     const barCanvas = document.createElement("canvas");
     barCanvas.style.cssText = "position:absolute;left:0;top:0;pointer-events:none";
     hud.insertBefore(barCanvas, hud.firstChild);
     const barCtx = barCanvas.getContext("2d"), barVector = new THREE.Vector3();
     const $h = selector => hud.querySelector(selector);
-    const shopEl = $h("#a-shop"), minimap = $h("#a-mm"), miniCtx = minimap.getContext("2d"), tooltip = $h("#a-tip");
+    const shopEl = $h("#a-shop"), minimap = $h("#a-mm"), miniCtx = minimap.getContext("2d"), tooltip = $h("#a-tip"), bannerEl = $h("#a-announce");
     const abilitySlots = [...hud.querySelectorAll(".a-slot")], itemSlots = [...hud.querySelectorAll(".a-item")];
-    const shopButtons = [...shopEl.querySelectorAll("button")];
+    const shopButtons = [...shopEl.querySelectorAll("button[data-b]")];
+    const openShop = () => { if (!player.dead && onPad(player)) shopEl.style.display = "block"; };
+    const closeShop = () => { shopEl.style.display = "none"; };
+    $h("#a-shopx").onclick = e => { e.currentTarget.blur(); closeShop(); };
+    $h("#a-shopbtn").onclick = e => {
+      e.currentTarget.blur();
+      if (player.dead || over) return;
+      if (onPad(player)) { if (shopEl.style.display === "block") closeShop(); else openShop(); }
+      else floatText(player.x, player.z, "Shop only at the fountain", "#fbbf24", 4, true);
+    };
 
     const attachTooltip = (element, content) => {
       element.addEventListener("mouseenter", () => {
@@ -1545,7 +1860,7 @@ const start = () => {
     };
     fitHud(); addEventListener("resize", fitHud);
 
-    function drawBars() {
+function drawBars() {
       const rect = renderer.domElement.getBoundingClientRect(), w = rect.width, h = rect.height, dpr = Math.min(2, window.devicePixelRatio || 1);
       const pixelWidth = Math.round(w * dpr), pixelHeight = Math.round(h * dpr);
       if (barCanvas.width !== pixelWidth || barCanvas.height !== pixelHeight) { barCanvas.width = pixelWidth; barCanvas.height = pixelHeight; }
@@ -1571,6 +1886,24 @@ const start = () => {
           barCtx.fillStyle = "rgba(0,0,0,.8)";
           for (let v = SEGMENT_HP; v < max; v += SEGMENT_HP) barCtx.fillRect(x + barWidth * v / max - .5, y, 1, barHeight);
         }
+
+        let topY = y - 6 * scale;
+        if (unit.markTime > 0) {
+          const d = 6 * scale, cx = x + barWidth / 2, cy = topY - d;
+          barCtx.beginPath();
+          barCtx.moveTo(cx, cy - d); barCtx.lineTo(cx + d, cy); barCtx.lineTo(cx, cy + d); barCtx.lineTo(cx - d, cy);
+          barCtx.closePath(); barCtx.fillStyle = "#f43f5e"; barCtx.fill();
+          barCtx.lineWidth = 1.5; barCtx.strokeStyle = "#ffe4e6"; barCtx.stroke();
+          topY = cy - d - 5 * scale;
+        }
+        if (unit.stun > 0) {
+          const sw = barWidth * .75, sh = 4 * scale, sx = x + (barWidth - sw) / 2, sy = topY - sh;
+          barCtx.fillStyle = "#05060a"; barCtx.fillRect(sx - 1, sy - 1, sw + 2, sh + 2);
+          barCtx.fillStyle = "#fde047"; barCtx.fillRect(sx, sy, sw * clamp(unit.stun / STUN_TIME, 0, 1), sh);
+          barCtx.fillStyle = "#fef08a"; barCtx.fillText("STUNNED", x + barWidth / 2, sy - 7 * scale);
+          topY = sy - 14 * scale;
+        }
+
         if (unit.kind !== "hero") continue;
         const manaHeight = 4 * scale, manaY = y + barHeight + 3, mana = clamp(unit.st.mana / unit.st.maxMana, 0, 1);
         barCtx.fillStyle = "#05060a"; barCtx.fillRect(x - 1.5, manaY - 1.5, barWidth + 3, manaHeight + 3);
@@ -1581,7 +1914,7 @@ const start = () => {
         barCtx.lineWidth = 2; barCtx.strokeStyle = fill; barCtx.stroke();
         barCtx.fillStyle = "#fff"; barCtx.fillText(String(unit.st.level), badgeX, badgeY + .5);
         if (unit.recall > 0) {
-          const recallY = y - 16 * scale, progress = clamp(1 - unit.recall / RECALL_TIME, 0, 1);
+          const recallY = topY - 8 * scale, progress = clamp(1 - unit.recall / RECALL_TIME, 0, 1);
           barCtx.fillStyle = "#05060a"; barCtx.fillRect(x - 1.5, recallY - 1.5, barWidth + 3, 8 * scale + 3);
           barCtx.fillStyle = "#a855f7"; barCtx.fillRect(x, recallY, barWidth * progress, 8 * scale);
           barCtx.fillStyle = "#e9d5ff"; barCtx.fillText(`RECALL ${unit.recall.toFixed(1)}s`, x + barWidth / 2, recallY - 10 * scale);
@@ -1610,7 +1943,6 @@ const start = () => {
       miniCtx.strokeStyle = "#fff"; miniCtx.lineWidth = 1; miniCtx.strokeRect(mapX(player.x) - 4, mapZ(player.z) - 4, 8, 8);
     }
 
-    let shownItems = null;
     function updateHud() {
       const stats = player.st, hpNow = clamp(stats.hp, 0, stats.maxHp), manaNow = clamp(stats.mana, 0, stats.maxMana);
       $h("#lv").textContent = stats.level;
@@ -1621,30 +1953,45 @@ const start = () => {
       $h("#gold").textContent = `Gold ${Math.floor(stats.gold)}`;
       const minutes = String(Math.floor(time / 60)).padStart(2, "0"), seconds = String(Math.floor(time % 60)).padStart(2, "0");
       $h("#a-top").textContent = `${minutes}:${seconds}` + (locked ? "   TAMPER LOCK" : "") + (player.dead ? `   Respawn ${Math.ceil(Math.max(0, player.respawn))}s` : "");
+
       abilitySlots.forEach((slotEl, i) => {
-        const rank = stats.rank(i), maxRank = i === 3 ? 3 : 6, cooldown = stats.cd(i), box = slotEl.querySelector(".a-ab");
+        const box = slotEl.querySelector(".a-ab"), rank = stats.rank(i), maxRank = i === 3 ? 3 : 6, cooldown = stats.cd(i);
         box.querySelector(".k").textContent = [binds.s1, binds.s2, binds.s3, binds.s4][i].toUpperCase();
         box.querySelector(".pips").textContent = "●".repeat(rank) + "○".repeat(maxRank - rank);
         const overlay = box.querySelector(".cd"); overlay.style.display = cooldown > 0 ? "block" : "none"; overlay.textContent = Math.ceil(cooldown);
         box.style.opacity = rank ? 1 : .45;
-        const badge = box.querySelector(".badge"), charged = i === 2 && player.b.charge > 0;
-        badge.style.display = charged ? "block" : "none";
-        if (charged) badge.textContent = `+1 ${Math.ceil(player.b.charge)}s`;
-        box.classList.toggle("armed", (player.champion === "kaelen" && i === 1 && player.b.edge > 0) || charged);
         slotEl.querySelector(".plus").style.display = (i < 3 ? stats.sp > 0 && rank < 6 : stats.up > 0 && rank < 3) ? "block" : "none";
+        const badge = box.querySelector(".badge");
+        const recast = i === 2 ? recastTime(player) : 0;
+        const armed = (i === 1 && player.champion === "kaelen" && player.b.edge > 0) || recast > 0;
+        box.classList.toggle("armed", armed);
+        if (recast > 0) {
+          badge.style.display = "block";
+          badge.textContent = player.champion === "kaelen" ? `2x ${recast.toFixed(1)}s` : `${recast.toFixed(1)}s`;
+        } else if (i === 0 && player.champion === "lyra" && player.b.momentum > 0) {
+          badge.style.display = "block"; badge.textContent = `x${player.b.momentum}`;
+        } else badge.style.display = "none";
       });
-      const items = stats.items, itemKey = items.join();
-      if (itemKey !== shownItems) {
-        shownItems = itemKey;
-        itemSlots.forEach((slotEl, i) => {
-          const item = ITEMS[items[i]];
-          slotEl.textContent = item ? item.code : "";
-          slotEl.style.color = slotEl.style.borderColor = item ? item.color : "";
-          slotEl.classList.toggle("on", !!item);
-        });
-      }
-      shopButtons.forEach(button => button.classList.toggle("off", stats.gold < ITEMS[button.dataset.b].price || items.length >= MAX_ITEMS));
-      if (player.dead || !onPad(player)) shopEl.style.display = "none";
+
+      const equipped = stats.items;
+      itemSlots.forEach((slotEl, i) => {
+        const id = equipped[i], item = ITEMS[id];
+        if (item) {
+          slotEl.classList.add("on"); slotEl.style.borderColor = item.color;
+          if (slotEl.dataset.item !== id) {
+            slotEl.dataset.item = id;
+            slotEl.innerHTML = `<img src="${itemIconUri(id)}" alt="${item.code}" draggable="false">`;
+          }
+        } else if (slotEl.dataset.item) {
+          delete slotEl.dataset.item; slotEl.classList.remove("on"); slotEl.style.borderColor = ""; slotEl.innerHTML = "";
+        }
+      });
+      const atPad = !player.dead && onPad(player), bagFull = equipped.length >= MAX_ITEMS;
+      shopButtons.forEach(button => {
+        const affordable = atPad && !bagFull && stats.gold >= ITEMS[button.dataset.b].price;
+        button.classList.toggle("off", !affordable);
+      });
+      if (!atPad) closeShop();
     }
 
     function showOverlay(title) {
@@ -1659,39 +2006,39 @@ const start = () => {
       setTimeout(() => showOverlay(winner === player.team ? "VICTORY" : "DEFEAT"), 1500);
     }
 
-    function tickMarks(unit, dt) {
-      let longest = 0;
-      for (const id in unit.marks) {
-        unit.marks[id] -= dt;
-        if (unit.marks[id] <= 0) delete unit.marks[id];
-        else longest = Math.max(longest, unit.marks[id]);
-      }
-      unit.markTime = longest;
-    }
-
     function step(dt) {
       time += dt; waveTimer -= dt;
       if (waveTimer <= 0) { waveTimer += WAVE_GAP; spawnWave(); }
       camps.forEach(camp => { if (camp.unit.dead) { camp.timer -= dt; if (camp.timer <= 0) camp.make(); } });
       if (!locked && !heroes.every(hero => hero.st.valid())) { locked = true; emit("tamper"); }
       if (!player.isBot) player.input = readMovement();
+      if (keys[" "] && spaceTargetId) lockHovered();
 
       for (const unit of units) {
         if (over) break;
         if (unit.dead && unit.kind !== "hero") continue;
-        unit.cd -= dt; unit.slow -= dt; unit.knifeSlow -= dt; tickMarks(unit, dt);
+        unit.cd -= dt; unit.slow = Math.max(0, unit.slow - dt); unit.knifeSlow = Math.max(0, unit.knifeSlow - dt); unit.stun = Math.max(0, unit.stun - dt);
+        let bestMark = 0;
+        for (const id in unit.marks) {
+          unit.marks[id] -= dt;
+          if (unit.marks[id] <= 0) delete unit.marks[id];
+          else bestMark = Math.max(bestMark, unit.marks[id]);
+        }
+        unit.markTime = bestMark;
+
         if (unit.kind === "minion") minionStep(unit, dt);
         else if (unit.kind === "tower") {
-          const foe = nearest(unit, unit.range, e => e.kind === "minion") || nearest(unit, unit.range);
+          const foe = unit.stun > 0 ? null : nearest(unit, unit.range, e => e.kind === "minion") || nearest(unit, unit.range);
           unit.aimId = foe ? foe.id : 0;
           if (foe && unit.cd <= 0) attack(unit, foe);
         } else if (unit.kind === "camp") {
+          if (unit.stun > 0) continue;
           const target = unit.aggro && !unit.aggro.dead && dist(unit.home, unit.aggro) < 18 ? unit.aggro : null;
           if (target) {
-            if (dist(unit, target) > unit.range) moveToward(unit, target.x, target.z, unit.speed * slowFactor(unit), dt);
+            if (dist(unit, target) > unit.range) moveToward(unit, target.x, target.z, unit.speed, dt);
             else if (unit.cd <= 0) attack(unit, target);
           } else {
-            unit.aggro = null; moveToward(unit, unit.home.x, unit.home.z, unit.speed * slowFactor(unit), dt);
+            unit.aggro = null; moveToward(unit, unit.home.x, unit.home.z, unit.speed, dt);
             unit.hp = Math.min(unit.maxHp, unit.hp + 40 * dt);
           }
         } else if (unit.kind === "hero") heroStep(unit, dt);
@@ -1701,26 +2048,42 @@ const start = () => {
         const p = projectiles[i];
         let done = false;
         if (p.orb) {
-          const travel = Math.min(p.left, p.speed * dt); p.x += p.dx * travel; p.z += p.dz * travel; p.left -= travel;
-          if (p.left <= .001) { detonate(p); done = true; }
+          const travel = p.speed * dt; p.x += p.dx * travel; p.z += p.dz * travel; p.left -= travel;
+          const hit = units.some(e => hostile(p.src, e) && open(e) && Math.hypot(e.x - p.x, e.z - p.z) < e.r + 1);
+          if (hit || p.left <= 0) { detonate(p); done = true; }
+        } else if (p.bolt) {
+          const travel = p.speed * dt; p.x += p.dx * travel; p.z += p.dz * travel; p.left -= travel;
+          const hit = units.find(e => hostile(p.src, e) && open(e) && Math.hypot(e.x - p.x, e.z - p.z) < e.r + .9);
+          if (hit) { boltImpact(p, hit); done = true; }
+          else if (p.left <= 0) done = true;
         } else if (p.knife) {
-          const travel = Math.min(p.left, p.speed * dt), fromX = p.x, fromZ = p.z;
-          p.x += p.dx * travel; p.z += p.dz * travel; p.left -= travel;
-          for (const enemy of units) {
-            if (!hostile(p.src, enemy) || !open(enemy) || p.hits.has(enemy) || segmentDistance(enemy, fromX, fromZ, p.x, p.z) > enemy.r + .6) continue;
-            p.hits.add(enemy); hurt(enemy, p.dmg, p.src);
-            if (!enemy.dead && !isStructure(enemy)) {
-              enemy.knifeSlow = KNIFE_SLOW_TIME; enemy.marks[p.src.id] = MARK_TIME; enemy.markTime = MARK_TIME;
+          const travel = p.speed * dt; p.x += p.dx * travel; p.z += p.dz * travel; p.left -= travel;
+          for (const e of units) {
+            if (!hostile(p.src, e) || !open(e) || p.hits.has(e) || Math.hypot(e.x - p.x, e.z - p.z) > e.r + .8) continue;
+            p.hits.add(e);
+            hurt(e, p.dmg, p.src);
+            if (!e.dead && !isStructure(e)) {
+              e.knifeSlow = Math.max(e.knifeSlow, KNIFE_SLOW_TIME);
+              e.marks[p.src.id] = MARK_TIME; e.markTime = Math.max(e.markTime, MARK_TIME);
             }
           }
-          done = p.left <= .001;
+          if (p.left <= 0) done = true;
+        } else if (p.lance) {
+          const travel = p.speed * dt; p.x += p.dx * travel; p.z += p.dz * travel; p.left -= travel;
+          for (const e of units) {
+            if (!hostile(p.src, e) || !open(e) || p.hits.has(e) || Math.hypot(e.x - p.x, e.z - p.z) > e.r + .9) continue;
+            p.hits.add(e);
+            hurt(e, p.dmg, p.src);
+            if (!isStructure(e)) gainMomentum(p.src);
+          }
+          if (p.left <= 0) done = true;
         } else if (p.t.dead) done = true;
         else {
           const dx = p.t.x - p.x, dz = p.t.z - p.z, d = Math.hypot(dx, dz), travel = p.speed * dt;
           if (d < Math.max(travel, .8 + p.t.r * .3)) {
             const dealt = hurt(p.t, p.dmg, p.src, p.crit);
-            if (p.refund && p.src.st) p.src.st.gainMana(p.refund);
             if (p.basic) applyLifesteal(p.src, dealt);
+            if (p.refund && p.src.st) p.src.st.gainMana(p.refund);
             done = true;
           } else { p.x += dx / d * travel; p.z += dz / d * travel; }
         }
@@ -1729,30 +2092,34 @@ const start = () => {
 
       for (let i = zones.length - 1; i >= 0; i--) {
         const zone = zones[i]; zone.t -= dt; zone.tick -= dt;
-        if (zone.tick <= 0) {
+        if (zone.kind === 0 && zone.tick <= 0) {
           zone.tick = .25;
           for (const e of units) {
-            if (hostile(zone.src, e) && Math.hypot(e.x - zone.x, e.z - zone.z) < zone.r + e.r * .5) {
+            if (hostile(zone.src, e) && open(e) && Math.hypot(e.x - zone.x, e.z - zone.z) < zone.r + e.r * .5) {
               hurt(e, 8 + 7 * zone.rank + zone.src.st.ad * .12, zone.src); e.slow = .4;
             }
           }
         }
-        if (zone.t <= 0) { scene.remove(zone.mesh); zones.splice(i, 1); }
+        if (zone.t <= 0) {
+          if (zone.kind === 1) snareBurst(zone);
+          scene.remove(zone.mesh); zones.splice(i, 1);
+        }
       }
       units = units.filter(unit => !unit.dead || unit.kind === "hero");
     }
 
     const round = value => Math.round(value * 100) / 100;
+    const shotShape = p => (p.knife ? 1 : p.bolt ? 2 : p.lance ? 3 : 0);
     function broadcast() {
       const snapshot = {
         type: "snapshot", time: round(time), locked, winner: winnerTeam,
-        units: units.map(u => [u.id, u.kind, u.team, round(u.x), round(u.z), round(u.facing), Math.round(hpOf(u) * 10) / 10, maxOf(u), u.ranged ? 1 : 0, u.aimId, round(u.markTime)]),
+        units: units.map(u => [u.id, u.kind, u.team, round(u.x), round(u.z), round(u.facing), Math.round(hpOf(u) * 10) / 10, maxOf(u), u.ranged ? 1 : 0, u.aimId, round(u.stun), round(u.markTime), open(u) ? 1 : 0]),
         heroes: heroes.map(h => ({
           stats: h.st.snapshot(), dead: !!h.dead, respawn: round(h.respawn), kills: h.kills, deaths: h.deaths, cs: h.cs,
           recall: round(h.recall), targetId: h.targetId, buffs: { ...h.b }
         })),
-        shots: projectiles.map(p => [p.id, round(p.x), round(p.y), round(p.z), p.color, p.size, p.knife ? 1 : 0, round(p.angle || 0)]),
-        zones: zones.map(z => [z.id, round(z.x), round(z.z), z.r]),
+        shots: projectiles.map(p => [p.id, round(p.x), round(p.y), round(p.z), p.color, p.size, shotShape(p), round(p.angle || 0)]),
+        zones: zones.map(z => [z.id, z.kind || 0, round(z.x), round(z.z), z.r]),
         events: eventQueue
       };
       eventQueue = [];
@@ -1762,10 +2129,11 @@ const start = () => {
     function applySnapshot(data) {
       time = data.time; locked = data.locked;
       const seen = new Set();
-      for (const [id, kind, team, x, z, facing, hp, maxHp, ranged, aimId, markTime] of data.units) {
+      for (const [id, kind, team, x, z, facing, hp, maxHp, ranged, aimId, stun, markTime, isOpen] of data.units) {
         seen.add(id);
         const unit = unitById.get(id) || spawn(kind, team, x, z, { ranged: !!ranged, r: kind === "camp" ? 1.6 : .8 }, id);
-        unit.netX = x; unit.netZ = z; unit.facing = facing; unit.aimId = aimId; unit.markTime = markTime;
+        unit.netX = x; unit.netZ = z; unit.facing = facing; unit.aimId = aimId;
+        unit.stun = stun || 0; unit.markTime = markTime || 0; unit.netOpen = isOpen !== 0;
         if (!unit.st) { unit.hp = hp; unit.maxHp = maxHp; }
       }
       units = units.filter(unit => {
@@ -1787,13 +2155,15 @@ const start = () => {
         for (let i = list.length - 1; i >= 0; i--) if (!ids.has(list[i].id)) { scene.remove(list[i].mesh); list.splice(i, 1); }
         rows.forEach(row => { if (!list.some(item => item.id === row[0])) list.push(create(row)); });
       };
-      sync(projectiles, data.shots, ([id, x, y, z, color, size, knife, angle]) => {
-        const mesh = createShotMesh(color, size, !!knife, angle); mesh.position.set(x, y, z);
-        return { id, x, y, z, netX: x, netZ: z, color, size, mesh };
+      sync(projectiles, data.shots, ([id, x, y, z, color, size, shape, angle]) => {
+        const mesh = createShotMesh(color, size, shape, angle); mesh.position.set(x, y, z);
+        return { id, x, y, z, netX: x, netZ: z, color, size, shape, angle, mesh };
       });
       const shotRows = new Map(data.shots.map(row => [row[0], row]));
       projectiles.forEach(p => { const row = shotRows.get(p.id); p.netX = row[1]; p.netZ = row[3]; });
-      sync(zones, data.zones, ([id, x, z, r]) => ({ id, x, z, r, ...createZoneMesh(x, z, r) }));
+      sync(zones, data.zones, ([id, kind, x, z, r]) => ({
+        id, kind, x, z, r, ...(kind === 1 ? createSnareMesh(x, z, r) : createZoneMesh(x, z, r))
+      }));
       data.events.forEach(([name, ...args]) => { if (!document.hidden && Object.prototype.hasOwnProperty.call(effects, name)) effects[name](...args); });
       if (data.winner !== null) finish(data.winner);
     }
@@ -1827,34 +2197,15 @@ const start = () => {
     }
 
     let clock = 0;
-    function animateKaelen(unit, rig, swing) {
-      rig.weapon.rotation.set(.35, 0, 0);
-      rig.arms[1].rotation.x = swing * .35 - .3;
-      if (unit.spin > 0) {
-        unit.model.rotation.y = unit.facing + (1 - unit.spin / .8) * Math.PI * 6;
-        rig.arms[0].rotation.set(0, 0, -1.45); rig.arms[1].rotation.set(0, 0, 1.45);
-        rig.weapon.rotation.x = Math.PI / 2;
-      } else if (unit.cleave > 0) {
-        const progress = 1 - unit.cleave / .5, raising = progress < .35;
-        const angle = raising ? -.8 - 2.4 * (progress / .35) : -3.2 + 3 * Math.min(1, (progress - .35) / .2);
-        rig.arms[0].rotation.x = rig.arms[1].rotation.x = angle;
-        rig.torso.rotation.x = raising ? -.25 : .5;
-      } else if (unit.dashFx > 0) {
-        rig.arms[1].rotation.x = -1.5; rig.weapon.rotation.x = 1.5; rig.torso.rotation.x = .55;
-      } else if (unit.aim > 0) {
-        const progress = Math.min(1, (1 - unit.aim / .45) * 2.2);
-        rig.arms[1].rotation.set(-1.35, 0, .45); rig.arms[0].rotation.x = -.5;
-        rig.weapon.rotation.x = 1.3; rig.torso.rotation.y = -.9 + 1.8 * progress;
-      }
-    }
-
     function animateUnit(unit, dt) {
       unit.root.position.set(unit.x, 0, unit.z);
       const moved = Math.hypot(unit.x - unit.prevX, unit.z - unit.prevZ) / Math.max(dt, .001);
       unit.prevX = unit.x; unit.prevZ = unit.z;
       unit.vel += ((moved > 60 ? 0 : moved) - unit.vel) * Math.min(1, dt * 12);
-      unit.kick = Math.max(0, unit.kick - dt * 2); unit.aim = Math.max(0, unit.aim - dt); unit.flash = Math.max(0, unit.flash - dt);
+      unit.kick = Math.max(0, unit.kick - dt * 2); unit.aim = Math.max(0, unit.aim - dt);
       unit.cleave = Math.max(0, unit.cleave - dt); unit.spin = Math.max(0, unit.spin - dt); unit.dashFx = Math.max(0, unit.dashFx - dt);
+      unit.flash = Math.max(0, unit.flash - dt);
+
       const flashing = unit.flash > 0;
       if (flashing !== unit.flashing) {
         unit.flashing = flashing;
@@ -1863,13 +2214,42 @@ const start = () => {
           material.emissiveIntensity = flashing ? 1 : material.userData.glow;
         });
       }
-      if (unit.markTime > 0 && !unit.markMesh) {
-        unit.markMesh = part(unit.root, geo("Octahedron", .42), sharedBasic(0xff1744, .95, true), 0, unit.h + 2.2, 0, false);
+
+      if (unit.stun > 0) {
+        if (!unit.stunMesh) {
+          unit.stunMesh = pivot(unit.root, 0, unit.h + .4, 0);
+          flatRing(unit.stunMesh, .75, .95, sharedBasic(0xfde047, .9, true), 0, 24);
+          for (let k = 0; k < 3; k++) {
+            const angle = k * Math.PI * 2 / 3;
+            part(unit.stunMesh, geo("Octahedron", .18), sharedBasic(0xfef08a), Math.cos(angle) * .9, .15, Math.sin(angle) * .9, false);
+          }
+        }
+        unit.stunMesh.visible = true; unit.stunMesh.rotation.y = clock * 5;
+      } else if (unit.stunMesh) unit.stunMesh.visible = false;
+
+      if (unit.markTime > 0) {
+        if (!unit.markMesh) {
+          unit.markMesh = pivot(unit.root, 0, unit.h + 1.2, 0);
+          const gem = part(unit.markMesh, geo("Octahedron", .42), sharedBasic(0xf43f5e, .95, true), 0, 0, 0, false); gem.scale.y = 1.6;
+          flatRing(unit.markMesh, .55, .7, sharedBasic(0xff1744, .85, true), -.4, 24);
+        }
+        unit.markMesh.visible = true; unit.markMesh.rotation.y = -clock * 3.5;
+        unit.markMesh.position.y = unit.h + 1.2 + Math.sin(clock * 6) * .16;
+      } else if (unit.markMesh) unit.markMesh.visible = false;
+
+      if (isStructure(unit)) {
+        const shielded = isClient ? unit.netOpen === false : !open(unit);
+        if (shielded) {
+          if (!unit.shieldMesh) {
+            const radius = unit.r + 1.4;
+            unit.shieldMesh = pivot(unit.root, 0, 0, 0);
+            part(unit.shieldMesh, geo("Cylinder", radius, radius, unit.h + 1, 20, 1, true), sharedBasic(0x93c5fd, .16, true), 0, (unit.h + 1) / 2, 0, false);
+            flatRing(unit.shieldMesh, radius - .2, radius + .2, sharedBasic(0x93c5fd, .6, true), .22, 32);
+          }
+          unit.shieldMesh.visible = true; unit.shieldMesh.rotation.y = clock * .7;
+        } else if (unit.shieldMesh) unit.shieldMesh.visible = false;
       }
-      if (unit.markMesh) {
-        unit.markMesh.visible = unit.markTime > 0; unit.markMesh.rotation.y = clock * 3;
-        unit.markMesh.scale.set(1, 1.7, 1); unit.markMesh.position.y = unit.h + 2.2 + Math.sin(clock * 5) * .15;
-      }
+
       const rig = unit.rig;
       if (unit.kind !== "tower" && unit.kind !== "core") {
         const turn = Math.atan2(Math.sin(unit.facing - unit.model.rotation.y), Math.cos(unit.facing - unit.model.rotation.y));
@@ -1879,21 +2259,43 @@ const start = () => {
       unit.stride += unit.vel * dt * 1.15;
       const swing = Math.sin(unit.stride) * amount, bob = Math.abs(Math.cos(unit.stride)) * amount;
       if (unit.kind === "hero") {
-        const ranged = !unit.melee;
-        rig.hips.position.y = 1.35 + bob * .2 + Math.sin(clock * 2.4) * .03;
-        rig.legs[0].rotation.x = swing * .85; rig.legs[1].rotation.x = -swing * .85;
-        rig.arms[0].rotation.set(-swing * .75, 0, 0); rig.arms[1].rotation.set(swing * .75, 0, 0);
-        rig.torso.rotation.set(amount * .18 - (ranged ? unit.kick * .55 : 0), 0, 0);
-        rig.torso.position.z = ranged ? -unit.kick * .8 : 0;
-        rig.pauldrons.forEach((pauldron, i) => { pauldron.position.y = 1.14 + Math.sin(clock * 3 + i * 2) * (ranged ? .08 : .03); });
-        rig.cape.rotation.x = .14 + amount * .65 + Math.sin(clock * 7) * (.04 + amount * .08);
-        rig.capeTail.rotation.x = amount * .3 + Math.sin(clock * 7 - 1.2) * (.07 + amount * .14);
-        if (unit.champion === "kaelen") animateKaelen(unit, rig, swing);
-        else {
+        const lunging = unit.dash || unit.dashFx > 0;
+        const spinning = unit.spin > 0 ? unit.spin / .8 : 0;
+        unit.model.rotation.y += spinning * Math.PI * 6 * dt;
+        rig.hips.position.y = (unit.champion === "lyra" ? 1.75 + Math.sin(clock * 2.6) * .14 : 1.35 + bob * .2 + Math.sin(clock * 2.4) * .03) - (lunging ? .25 : 0);
+        rig.legs[0].rotation.x = lunging ? .6 : swing * .85; rig.legs[1].rotation.x = lunging ? -.9 : -swing * .85;
+        rig.arms[0].rotation.x = -swing * .75; rig.arms[1].rotation.x = swing * .75;
+        if (unit.champion === "kaelen") {
+          rig.weapon.rotation.set(0, 0, 0);
+          if (spinning > 0) {
+            rig.arms[1].rotation.x = -Math.PI / 2; rig.arms[0].rotation.x = -Math.PI / 2;
+            rig.weapon.rotation.y = Math.PI / 2;
+          } else if (unit.cleave > 0) {
+            const p = 1 - unit.cleave / .5;
+            rig.arms[1].rotation.x = p < .36 ? -Math.PI * 1.35 * (p / .36) : -Math.PI * 1.35 + Math.PI * 1.65 * ((p - .36) / .64);
+            rig.arms[0].rotation.x = rig.arms[1].rotation.x * .6;
+          } else if (unit.aim > 0) {
+            const p = clamp(1 - unit.aim / .45, 0, 1);
+            rig.arms[1].rotation.x = -Math.PI * .75 + p * Math.PI * 1.15;
+            rig.weapon.rotation.y = (p - .5) * 1.1;
+          }
+        } else if (unit.champion === "lyra") {
+          rig.orb.rotation.y = clock * 2.2;
+          rig.orbRings.forEach((band, i) => band.rotation.set(Math.PI / 2 + Math.sin(clock * 1.8 + i) * .5, clock * (i ? -2 : 2.5), 0));
+          rig.halo.rotation.z = clock * .8;
+          rig.motes.rotation.y = -clock * 1.2;
+          rig.motes.position.y = 2.6 + Math.sin(clock * 2.6) * .18;
+          if (unit.aim > 0) { rig.arms[1].rotation.x = -Math.PI / 2 - unit.kick * 1.1; rig.arms[0].rotation.x = -.6; }
+        } else {
           if (unit.aim > 0) { rig.arms[1].rotation.x = -Math.PI / 2 - unit.kick * 1.4; rig.arms[0].rotation.x = -.8 - unit.kick; }
           rig.muzzle.visible = unit.kick > .14;
           rig.muzzle.scale.setScalar(.6 + unit.kick * 3); rig.muzzle.rotation.y = clock * 20;
         }
+        rig.torso.rotation.x = (lunging ? .48 : amount * .18) - unit.kick * .55;
+        rig.torso.position.z = lunging ? .45 : -unit.kick * .8;
+        rig.pauldrons.forEach((pauldron, i) => { pauldron.position.y = (unit.champion === "lyra" ? .9 : 1.14) + Math.sin(clock * 3 + i * 2) * .08; });
+        rig.cape.rotation.x = .14 + (lunging ? .9 : amount * .65) + Math.sin(clock * 7) * (.04 + amount * .08);
+        rig.capeTail.rotation.x = amount * .3 + Math.sin(clock * 7 - 1.2) * (.07 + amount * .14);
       } else if (unit.kind === "minion") {
         rig.hips.position.y = (unit.ranged ? 0 : .78) + bob * .12;
         if (rig.legs) { rig.legs[0].rotation.x = swing * .7; rig.legs[1].rotation.x = -swing * .7; }
@@ -1920,8 +2322,8 @@ const start = () => {
       }
     }
 
-    function spawnGhost(hero, color = 0x38bdf8) {
-      const material = glowMaterial(color, .4, true);
+    function spawnGhost(hero) {
+      const material = glowMaterial(hero.champion === "kaelen" ? 0xf43f5e : hero.champion === "lyra" ? 0xa78bfa : 0x38bdf8, .4, true);
       const model = hero.model.clone(true);
       model.position.set(hero.x, 0, hero.z);
       model.traverse(node => { if (node.isMesh) { node.material = material; node.castShadow = false; } });
@@ -1930,11 +2332,11 @@ const start = () => {
 
     function animateHeroEffects(hero, dt) {
       const visuals = hero.visuals;
-      visuals.orbit.visible = hero.b.as > 0; visuals.aura.visible = hero.b.ult > 0; visuals.recall.visible = hero.recall > 0;
-      visuals.edge.visible = hero.b.edge > 0;
+      visuals.orbit.visible = hero.b.as > 0; visuals.aura.visible = hero.b.ult > 0;
+      visuals.recall.visible = hero.recall > 0; visuals.edge.visible = hero.b.edge > 0;
       if (visuals.edge.visible) {
+        visuals.edge.rotation.z = clock * 4;
         visuals.edge.scale.setScalar(1 + Math.sin(clock * 10) * .08);
-        if (Math.random() < dt * 20) sparkle(hero.x, hero.z, 0xff1744);
       }
       if (visuals.orbit.visible) {
         visuals.orbit.rotation.set(Math.sin(clock * 2) * .3, clock * 5, Math.cos(clock * 2) * .3);
@@ -1954,14 +2356,35 @@ const start = () => {
         visuals.beam.rotation.y = clock * 4; visuals.beam.scale.set(1 - progress * .35, 1, 1 - progress * .35);
         if (Math.random() < dt * 24) sparkle(hero.x, hero.z, 0xc084fc);
       }
-      const dashing = hero.dashFx > 0;
-      if (dashing || (hero.b.ms > 0 && hero.vel > 1)) {
+      if (hero.b.echo > 0 && !hero.dead) {
+        if (!visuals.clone) {
+          const clone = pivot(scene, hero.b.echoX, 0, hero.b.echoZ);
+          const cloneMaterial = glowMaterial(0x8b5cf6, .45, true);
+          const model = hero.model.clone(true);
+          model.traverse(node => { if (node.isMesh) { node.material = cloneMaterial; node.castShadow = false; } });
+          clone.add(model);
+          flatRing(clone, 1.5, 1.85, sharedBasic(0xa78bfa, .85, true), .22, 32);
+          part(clone, geo("Cylinder", .95, 1.25, 3.6, 16, 1, true), sharedBasic(0x7c3aed, .18, true), 0, 1.8, 0, false);
+          visuals.clone = { group: clone, material: cloneMaterial, model };
+        }
+        visuals.clone.group.visible = true;
+        visuals.clone.group.position.set(hero.b.echoX, 0, hero.b.echoZ);
+        visuals.clone.model.position.y = Math.sin(clock * 4) * .25;
+        visuals.clone.model.rotation.y = clock * 1.6;
+        if (Math.random() < dt * 16) sparkle(hero.b.echoX, hero.b.echoZ, 0xa78bfa);
+      } else if (visuals.clone) visuals.clone.group.visible = false;
+
+      if ((hero.b.ms > 0 || hero.b.blink > 0 || hero.dash) && hero.vel > 1) {
         visuals.ghostTimer -= dt;
-        if (visuals.ghostTimer <= 0) { visuals.ghostTimer = dashing ? .035 : .07; spawnGhost(hero, dashing ? 0xf43f5e : 0x38bdf8); }
+        if (visuals.ghostTimer <= 0) { visuals.ghostTimer = .07; spawnGhost(hero); }
       }
-      if (hero.b.ms > 0 || hero.b.ult > 0) {
+      if (hero.b.ms > 0 || hero.b.ult > 0 || hero.b.blink > 0) {
         visuals.trailTimer -= dt;
-        if (visuals.trailTimer <= 0) { visuals.trailTimer = .09; burst(hero.x, 1, hero.z, hero.b.ult > 0 ? 0xdc2626 : 0x38bdf8, 1, 1); }
+        if (visuals.trailTimer <= 0) { visuals.trailTimer = .09; burst(hero.x, 1, hero.z, hero.b.ult > 0 ? 0xdc2626 : hero.b.blink > 0 ? 0xa78bfa : 0x38bdf8, 1, 1); }
+      }
+      if (hero.b.momentum > 0 && hero.vel > 1) {
+        visuals.momentumTimer -= dt;
+        if (visuals.momentumTimer <= 0) { visuals.momentumTimer = Math.max(.05, .24 - hero.b.momentum * .02); sparkle(hero.x, hero.z, 0x67e8f9); }
       }
       if (onPad(hero) && (hero.st.hp < hero.st.maxHp - .5 || hero.st.mana < hero.st.maxMana - .5)) {
         visuals.sparkTimer -= dt;
@@ -1977,50 +2400,48 @@ const start = () => {
       part(targetMarker, geo("Box", .24, .1, .7), sharedBasic(0xff6b6b), Math.sin(angle) * 1.8, .32, Math.cos(angle) * 1.8, false).rotation.y = angle;
     }
 
-    const attackRing = pivot(scene);
-    flatRing(attackRing, player.range - .16, player.range, sharedBasic(0x22d3ee, .95, true), .33, 96);
-    flatRing(attackRing, player.range - .65, player.range - .16, sharedBasic(0xa855f7, .45, true), .32, 96);
+    const rangeMarker = pivot(scene);
+    flatRing(rangeMarker, player.range - .25, player.range, sharedBasic(0x22d3ee, .9, true), .28, 72);
+    flatRing(rangeMarker, player.range - 1.1, player.range - .25, sharedBasic(0x8b5cf6, .16, true), .27, 72);
+    rangeMarker.visible = false;
 
-    const aimLimit = flatRing(scene, .985, 1, sharedBasic(0x8b5cf6, .4, true), .27, 96);
-    const areaAim = pivot(scene);
-    flatSector(areaAim, RIFT_RADIUS, Math.PI * 2, 48, sharedBasic(0x8b5cf6, .22, true), .28);
-    flatRing(areaAim, RIFT_RADIUS - .25, RIFT_RADIUS, sharedBasic(0xc084fc, .95, true), .31, 64);
-    flatRing(areaAim, RIFT_RADIUS * .45, RIFT_RADIUS * .45 + .12, sharedBasic(0xe879f9, .7, true), .31);
-    for (let k = 0; k < 4; k++) {
-      const angle = k * Math.PI / 2;
-      part(areaAim, geo("Box", .18, .06, 1.4), sharedBasic(0xf0abfc, .9, true), Math.sin(angle) * RIFT_RADIUS, .33, Math.cos(angle) * RIFT_RADIUS, false).rotation.y = angle;
-    }
-    const coneAim = pivot(scene);
-    flatSector(coneAim, VOLLEY_RANGE, .84, 32, sharedBasic(0xe11d48, .18, true), .28);
+    const preview = pivot(scene);
+    const maxRangeRing = flatRing(preview, RIFT_RANGE - .35, RIFT_RANGE, sharedBasic(0xa855f7, .45, true), .24, 72);
+    const areaReticle = pivot(preview, 0, 0, 0);
+    const areaDisc = part(areaReticle, geo("Circle", RIFT_RADIUS, 48), sharedBasic(0xc026d3, .22, true), 0, .26, 0, false); areaDisc.rotation.x = -Math.PI / 2;
+    flatRing(areaReticle, RIFT_RADIUS - .3, RIFT_RADIUS, sharedBasic(0xf0abfc, .95, true), .28, 48);
+    flatRing(areaReticle, RIFT_RADIUS * .42, RIFT_RADIUS * .42 + .18, sharedBasic(0xa855f7, .8, true), .28, 36);
+    const coneGuide = pivot(preview, 0, 0, 0);
+    flatSector(coneGuide, VOLLEY_RANGE, .82, 24, sharedBasic(0xf43f5e, .16, true), .25);
     for (const offset of KNIFE_SPREAD) {
-      const line = pivot(coneAim); line.rotation.y = offset;
-      part(line, geo("Box", .12, .04, VOLLEY_RANGE), sharedBasic(0xfb7185, .75, true), 0, .3, VOLLEY_RANGE / 2, false);
+      const ray = part(coneGuide, geo("Box", .12, .05, VOLLEY_RANGE), sharedBasic(0xfda4af, .55, true), Math.sin(offset) * VOLLEY_RANGE / 2, .27, Math.cos(offset) * VOLLEY_RANGE / 2, false);
+      ray.rotation.y = offset;
     }
-    const dashAim = pivot(scene);
-    part(dashAim, geo("Box", DASH_WIDTH * 2, .04, DASH_DISTANCE - 2), sharedBasic(0xe11d48, .22, true), 0, .28, (DASH_DISTANCE - 2) / 2, false);
-    part(dashAim, geo("Box", .2, .04, DASH_DISTANCE - 2), sharedBasic(0xfb7185, .9, true), 0, .31, (DASH_DISTANCE - 2) / 2, false);
-    flatSector(dashAim, 2.2, Math.PI * 2, 3, sharedBasic(0xfb7185, .85, true), .32, DASH_DISTANCE - 2.2);
+    const dashGuide = pivot(preview, 0, 0, 0);
+    const dashShaft = part(dashGuide, geo("Plane", DASH_WIDTH * 1.4, DASH_DISTANCE - 1.8), sharedBasic(0xf43f5e, .2, true), 0, .25, (DASH_DISTANCE - 1.8) / 2, false);
+    dashShaft.rotation.x = -Math.PI / 2;
+    flatSector(dashGuide, 2.2, 1.2, 3, sharedBasic(0xfda4af, .8, true), .27, DASH_DISTANCE);
+    const lineGuide = pivot(preview, 0, 0, 0);
+    const lineShaft = part(lineGuide, geo("Plane", 1.1, SKILLSHOT_RANGE - 1.4), sharedBasic(0xc084fc, .22, true), 0, .25, (SKILLSHOT_RANGE - 1.4) / 2, false);
+    lineShaft.rotation.x = -Math.PI / 2;
+    flatSector(lineGuide, 1.8, 1.1, 3, sharedBasic(0xe9d5ff, .85, true), .27, SKILLSHOT_RANGE);
+    preview.visible = false;
 
-    function updateIndicators() {
-      if (aiming && (player.dead || over)) aiming = null;
-      attackRing.visible = !!keys[" "] && !player.dead && !over;
-      attackRing.position.set(player.x, 0, player.z);
-      if (keys[" "]) lockHovered();
-      const ability = aiming ? playerKit.abilities[aiming.slot] : null;
-      const shape = ability ? ability.aim : null;
-      areaAim.visible = shape === "area"; coneAim.visible = shape === "cone"; dashAim.visible = shape === "dash";
-      aimLimit.visible = shape === "area";
-      if (!ability) return;
-      const point = groundAt(), direction = aimDirection(player, point.x, point.z);
-      if (shape === "area") {
-        const reach = Math.min(direction.length, ability.range);
-        areaAim.position.set(player.x + direction.x * reach, 0, player.z + direction.z * reach);
-        areaAim.rotation.y = clock * 1.2;
-        aimLimit.position.x = player.x; aimLimit.position.z = player.z; aimLimit.scale.set(ability.range, ability.range, 1);
-        return;
+    function updatePreview() {
+      preview.visible = !!aiming && !player.dead && !over && player.stun <= 0;
+      if (!preview.visible) return;
+      const mode = playerKit.abilities[aiming.slot].aim, cursor = groundAt();
+      const dx = cursor.x - player.x, dz = cursor.z - player.z, d = Math.hypot(dx, dz), heading = d > .01 ? Math.atan2(dx, dz) : player.facing;
+      maxRangeRing.visible = areaReticle.visible = mode === "area";
+      coneGuide.visible = mode === "cone"; dashGuide.visible = mode === "dash"; lineGuide.visible = mode === "line";
+      if (mode === "area") {
+        maxRangeRing.position.set(player.x, .24, player.z);
+        const reach = Math.min(d, RIFT_RANGE);
+        areaReticle.position.set(player.x + (d > .01 ? dx / d * reach : 0), 0, player.z + (d > .01 ? dz / d * reach : 0));
+      } else {
+        const guide = mode === "cone" ? coneGuide : mode === "dash" ? dashGuide : lineGuide;
+        guide.position.set(player.x, 0, player.z); guide.rotation.y = heading;
       }
-      const indicator = shape === "cone" ? coneAim : dashAim;
-      indicator.position.set(player.x, 0, player.z); indicator.rotation.y = Math.atan2(direction.x, direction.z);
     }
 
     function updateLights(focusX, focusZ) {
@@ -2039,13 +2460,6 @@ const start = () => {
       });
     }
 
-    // Recalls and respawns jump the player, so the camera jumps with them.
-    function snapCameraOnTeleport() {
-      const jumped = Math.hypot(player.x - trackedX, player.z - trackedZ) > 12, respawned = trackedDead && !player.dead;
-      if (jumped || respawned) { camX = player.x; camZ = player.z; }
-      trackedX = player.x; trackedZ = player.z; trackedDead = !!player.dead;
-    }
-
     const floatVector = new THREE.Vector3();
     function render(dt) {
       clock += dt;
@@ -2058,6 +2472,7 @@ const start = () => {
       zones.forEach(zone => {
         zone.disc.rotation.z += dt * 3;
         zone.layers.forEach((layer, i) => { layer.rotation.y -= dt * (4 + i * 3); layer.position.y = Math.sin(clock * 6 + i * 2) * .25; });
+        if (zone.spin) zone.spin.rotation.y += dt * 5;
       });
 
       const targetId = isClient ? player.targetId : (player.target && !player.target.dead ? player.target.id : 0);
@@ -2069,6 +2484,10 @@ const start = () => {
         targetMarker.scale.set(size, 1, size);
       }
 
+      rangeMarker.visible = !!keys[" "] && !player.dead && !over;
+      if (rangeMarker.visible) { rangeMarker.position.set(player.x, 0, player.z); rangeMarker.rotation.y = clock * .8; }
+      updatePreview();
+
       for (let i = ghosts.length - 1; i >= 0; i--) {
         const ghost = ghosts[i]; ghost.life -= dt; ghost.material.opacity = Math.max(0, ghost.life / .35 * .4);
         if (ghost.life <= 0) { scene.remove(ghost.model); ghost.material.dispose(); ghosts.splice(i, 1); }
@@ -2076,8 +2495,8 @@ const start = () => {
       for (let i = fx.length - 1; i >= 0; i--) {
         const effect = fx[i]; effect.t += dt;
         if (effect.t < 0) continue;
-        const k = effect.t / effect.duration;
-        effect.mesh.visible = true; effect.mesh.scale.setScalar(effect.from + (effect.to - effect.from) * k);
+        effect.mesh.visible = true; const k = effect.t / effect.duration;
+        effect.mesh.scale.setScalar(effect.from + (effect.to - effect.from) * k);
         if (effect.spin) effect.mesh.rotation.z += effect.spin * dt;
         effect.mesh.material.opacity = Math.max(0, 1 - k);
         if (k >= 1) { scene.remove(effect.mesh); effect.mesh.material.dispose(); fx.splice(i, 1); }
@@ -2089,16 +2508,17 @@ const start = () => {
         if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
       }
 
+      if (Math.hypot(player.x - trackedX, player.z - trackedZ) > 20 || (trackedDead && !player.dead)) { camX = player.x; camZ = player.z; }
+      trackedX = player.x; trackedZ = player.z; trackedDead = !!player.dead;
+
       shake = Math.max(0, shake - dt * 2.5);
-      snapCameraOnTeleport();
-      const rect = renderer.domElement.getBoundingClientRect();
       if (cfg.lock) {
         const k = 1 - Math.exp(-dt / Math.max(.01, cfg.cam));
         camX += (player.x - camX) * k; camZ += (player.z - camZ) * k;
       } else {
         const pan = zoom * .9 * dt;
-        if (mouse.x < rect.left + 20) camX -= pan; if (mouse.x > rect.right - 20) camX += pan;
-        if (mouse.y < rect.top + 20) camZ -= pan; if (mouse.y > rect.bottom - 20) camZ += pan;
+        if (mouse.x < 20) camX -= pan; if (mouse.x > innerWidth - 20) camX += pan;
+        if (mouse.y < 20) camZ -= pan; if (mouse.y > innerHeight - 20) camZ += pan;
         camX = clamp(camX, -185, 185); camZ = clamp(camZ, -98, 98);
       }
       zoom += (zoomTarget - zoom) * Math.min(1, dt * 10);
@@ -2106,12 +2526,13 @@ const start = () => {
       camera.position.set(camX + (Math.random() - .5) * shake, Math.sin(pitch) * zoom + (Math.random() - .5) * shake, camZ + Math.cos(pitch) * zoom);
       camera.lookAt(camX, 0, camZ); camera.updateMatrixWorld();
       sun.position.set(camX + 35, 80, camZ + 28); sun.target.position.set(camX, 0, camZ);
-      updateIndicators();
       updateLights(camX, camZ);
 
+      const rect = renderer.domElement.getBoundingClientRect();
       for (let i = floats.length - 1; i >= 0; i--) {
         const f = floats[i]; f.t += dt; floatVector.set(f.x, f.y + f.t * 2, f.z).project(camera);
-        f.el.style.left = rect.left + (floatVector.x * .5 + .5) * rect.width + "px"; f.el.style.top = rect.top + (-floatVector.y * .5 + .5) * rect.height + "px";
+        f.el.style.left = rect.left + (floatVector.x * .5 + .5) * rect.width + "px";
+        f.el.style.top = rect.top + (-floatVector.y * .5 + .5) * rect.height + "px";
         f.el.style.opacity = Math.max(0, 1 - f.t);
         if (f.t >= 1) { f.el.remove(); floats.splice(i, 1); }
       }
