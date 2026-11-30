@@ -4,7 +4,8 @@
 const load = src => new Promise((ok, fail) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = fail; document.body.appendChild(s); });
 const cfg = { vol: .6, sfx: .8, cam: .12, dmg: true, mini: 1, lock: true };
 const binds = { s1: "1", s2: "2", s3: "3", s4: "4", recall: "b" };
-const COST = [40, 50, 70, 100], BASE_CD = [14, 13, 9, 70];
+const COST = [45, 40, 55, 100], BASE_CD = [14, 13, 9, 70];
+const AUTO_MANA = 4, FOUNTAIN_RATE = .35, FIRST_WAVE = 3, WAVE_GAP = 30, SEGMENT_HP = 250;
 let audio;
 
 function beep(freq, dur = .1, type = "square", vol = .12, slide = 0) {
@@ -19,11 +20,11 @@ function beep(freq, dur = .1, type = "square", vol = .12, slide = 0) {
 }
 
 class Stats {
-  #hp = 620; #maxHp = 620; #mana = 320; #maxMana = 320; #gold = 300; #xp = 0; #level = 1;
+  #hp = 620; #maxHp = 620; #mana = 400; #maxMana = 400; #manaRegen = 14; #gold = 300; #xp = 0; #level = 1;
   #attackDamage = 55; #attackSpeed = 1; #moveSpeed = 9; #skillPoints = 1; #ultPoints = 0;
   #cooldowns = [0, 0, 0, 0]; #ranks = [0, 0, 0, 0]; #bought = 0;
   get hp() { return this.#hp; } get maxHp() { return this.#maxHp; }
-  get mana() { return this.#mana; } get maxMana() { return this.#maxMana; }
+  get mana() { return this.#mana; } get maxMana() { return this.#maxMana; } get regen() { return this.#manaRegen; }
   get gold() { return this.#gold; } get xp() { return this.#xp; } get level() { return this.#level; }
   get ad() { return this.#attackDamage; } get as() { return this.#attackSpeed; } get ms() { return this.#moveSpeed; }
   get sp() { return this.#skillPoints; } get up() { return this.#ultPoints; }
@@ -31,10 +32,15 @@ class Stats {
   rank(i) { return this.#ranks[i]; } cd(i) { return this.#cooldowns[i]; } setCd(i, v) { this.#cooldowns[i] = v; }
   heal(n) { this.#hp = Math.min(this.#maxHp, this.#hp + n); }
   hit(n) { this.#hp = Math.max(0, this.#hp - n); }
+  gainMana(n) { this.#mana = Math.min(this.#maxMana, this.#mana + n); }
+  refill(frac) {
+    this.#hp = Math.min(this.#maxHp, this.#hp + this.#maxHp * frac);
+    this.#mana = Math.min(this.#maxMana, this.#mana + this.#maxMana * frac);
+  }
   restore() { this.#hp = this.#maxHp; this.#mana = this.#maxMana; }
   useMana(n) { if (this.#mana < n) return false; this.#mana -= n; return true; }
   tick(dt) {
-    this.#mana = Math.min(this.#maxMana, this.#mana + 4.5 * dt); this.heal(4 * dt);
+    this.#mana = Math.min(this.#maxMana, this.#mana + this.#manaRegen * dt); this.heal(4 * dt);
     for (let i = 0; i < 4; i++) this.#cooldowns[i] = Math.max(0, this.#cooldowns[i] - dt);
   }
   gain(g) { this.#gold += g; }
@@ -42,7 +48,7 @@ class Stats {
     if (this.#level >= 20) return false;
     this.#xp += n; let up = false;
     while (this.#level < 20 && this.#xp >= this.need) {
-      this.#xp -= this.need; this.#level++; this.#maxHp += 75; this.#hp += 75; this.#maxMana += 15;
+      this.#xp -= this.need; this.#level++; this.#maxHp += 75; this.#hp += 75; this.#maxMana += 45; this.#mana += 45; this.#manaRegen += 1.5;
       this.#attackDamage += 3.5; this.#skillPoints++; up = true;
       if (this.#level % 6 === 0) this.#ultPoints++;
     }
@@ -69,7 +75,8 @@ class Stats {
     const spent = this.#ranks[0] + this.#ranks[1] + this.#ranks[2];
     return this.#hp <= this.#maxHp + .01 && lv <= 20 && spent <= lv && this.#ranks[3] <= Math.floor(lv / 6)
       && this.#maxHp <= 620 + 75 * (lv - 1) + 120 * n + .01 && this.#attackDamage <= 55 + 3.5 * (lv - 1) + 6 * n + .01
-      && this.#attackSpeed <= 1 + .12 * n + .001 && this.#moveSpeed <= 9 + .6 * n + .001;
+      && this.#attackSpeed <= 1 + .12 * n + .001 && this.#moveSpeed <= 9 + .6 * n + .001
+      && this.#mana <= this.#maxMana + .01 && this.#maxMana <= 400 + 45 * (lv - 1) + .01 && this.#manaRegen <= 14 + 1.5 * (lv - 1) + .001;
   }
 }
 Object.freeze(Stats.prototype);
@@ -89,8 +96,8 @@ const start = () => {
   #a-hud .p{background:#0f0f17cc;border:1px solid #8b5cf6;padding:6px 10px}
   #a-top{position:absolute;top:8px;left:50%;transform:translateX(-50%)}
   #a-bot{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);display:flex;gap:12px;align-items:flex-end;pointer-events:auto}
-  .a-bar{width:240px;height:16px;background:#222;position:relative;margin:2px 0} .a-bar i{position:absolute;left:0;top:0;bottom:0}
-  .a-bar span{position:absolute;inset:0;text-align:center;font-size:11px;line-height:16px}
+  .a-bar{width:240px;height:16px;background:#222;position:relative;margin:2px 0} .a-bar i{position:absolute;left:0;top:0;bottom:0;transition:width .12s linear}
+  .a-bar span{position:absolute;inset:0;text-align:center;font-size:11px;line-height:16px;text-shadow:0 0 2px #000}
   .a-ab{width:64px;height:64px;background:#1a1a28;border:2px solid #8b5cf6;position:relative;text-align:center}
   .a-ab .k{font-size:22px;line-height:40px;display:block} .a-ab .cd{position:absolute;inset:0;background:#000b;color:#fff;font-size:20px;line-height:64px;display:none}
   .a-ab .pips{position:absolute;bottom:1px;left:0;right:0;font-size:8px;color:#8b5cf6} .a-ab .cost{position:absolute;top:1px;right:3px;font-size:10px;color:#38bdf8}
@@ -164,6 +171,7 @@ const start = () => {
     const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
     const colorOf = t => (t === 0 ? 0x22d3ee : t === 1 ? 0xef4444 : 0xa3e635);
     const hex = c => "#" + c.toString(16).padStart(6, "0");
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(innerWidth, innerHeight); renderer.domElement.style.cssText = "position:fixed;inset:0;z-index:5";
@@ -193,9 +201,18 @@ const start = () => {
       const b = mk(new THREE.CylinderGeometry(2.4, 2.8, 1.4, 7), 0x16a34a, .2); b.material.transparent = true; b.material.opacity = .55; b.position.set(bx, .7, bz); scene.add(b);
     }
 
+    // Spawn fountain platforms (index = team)
+    const pads = [-1, 1].map(sx => ({ x: sx * 55.5, z: 0, r: 6 }));
+    pads.forEach((pad, team) => {
+      const disc = flat(new THREE.Mesh(new THREE.CircleGeometry(pad.r, 40), new THREE.MeshBasicMaterial({ color: colorOf(team), transparent: true, opacity: .16 })), .04);
+      const rim = flat(new THREE.Mesh(new THREE.RingGeometry(pad.r - .25, pad.r, 48), new THREE.MeshBasicMaterial({ color: colorOf(team), transparent: true, opacity: .6, side: THREE.DoubleSide })), .06);
+      disc.position.x = rim.position.x = pad.x; disc.position.z = rim.position.z = pad.z;
+    });
+
     // Effects
     const fx = [], floats = [], particles = [];
     const pGeo = new THREE.BoxGeometry(.28, .28, .28), pMats = {};
+    const slashGeo = new THREE.PlaneGeometry(1.8, .22);
     const burst = (x, y, z, col, n = 8, spd = 6) => {
       pMats[col] = pMats[col] || new THREE.MeshBasicMaterial({ color: col });
       for (let i = 0; i < n; i++) {
@@ -203,9 +220,19 @@ const start = () => {
         particles.push({ m, vx: (Math.random() - .5) * spd, vy: Math.random() * spd * .8, vz: (Math.random() - .5) * spd, life: .5 });
       }
     };
+    const sparkle = (x, z, col) => {
+      pMats[col] = pMats[col] || new THREE.MeshBasicMaterial({ color: col });
+      const m = new THREE.Mesh(pGeo, pMats[col]); m.position.set(x + (Math.random() - .5) * 2.4, .3, z + (Math.random() - .5) * 2.4); scene.add(m);
+      particles.push({ m, vx: 0, vy: 3 + Math.random() * 2, vz: 0, life: .8, rise: true });
+    };
     const ring = (x, z, r, col, dur = .5) => {
       const m = flat(new THREE.Mesh(new THREE.RingGeometry(.85, 1, 32), new THREE.MeshBasicMaterial({ color: col, transparent: true, side: THREE.DoubleSide })), .1);
       m.position.x = x; m.position.z = z; fx.push({ m, r, dur, t: 0 });
+    };
+    const slash = (src, t, col = 0xffffff) => {
+      const m = new THREE.Mesh(slashGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, side: THREE.DoubleSide }));
+      m.position.set(t.x, 1.4, t.z); m.rotation.set(0, Math.atan2(t.x - src.x, t.z - src.z), .7); scene.add(m);
+      fx.push({ m, r: .8, dur: .18, t: 0 });
     };
     const float = (x, z, text, col = "#fff", y = 3) => {
       if (!cfg.dmg) return;
@@ -215,7 +242,7 @@ const start = () => {
     let shake = 0;
 
     // Units
-    let units = [], projectiles = [], zones = [], over = false, time = 0, waveTimer = 5, wave = 0, locked = false;
+    let units = [], projectiles = [], zones = [], over = false, time = 0, waveTimer = FIRST_WAVE, wave = 0, locked = false;
     const queue = [], camps = [];
 
     function spawn(kind, team, x, z, p = {}) {
@@ -231,22 +258,20 @@ const start = () => {
         const g = mk(new THREE.BoxGeometry(.3, .3, 1.4), 0x8b5cf6, 1); g.position.set(.7, 1.4, .7);
         body.add(a, h, g); hgt = 3.6;
       }
-      const w = Math.max(2, hgt * .6), bar = new THREE.Group();
-      const bg = new THREE.Mesh(new THREE.PlaneGeometry(w, .25), new THREE.MeshBasicMaterial({ color: 0x220000, depthTest: false }));
-      const fg = new THREE.Mesh(new THREE.PlaneGeometry(1, .25).translate(.5, 0, 0), new THREE.MeshBasicMaterial({ color: col, depthTest: false }));
-      fg.position.set(-w / 2, 0, .01); bar.add(bg, fg); bar.position.y = hgt + .5; bar.renderOrder = 9; root.add(bar);
       root.position.set(x, 0, z); scene.add(root);
-      const u = { kind, team, x, z, r: p.r || 1, maxHp: p.hp || 1, hp: p.hp || 1, dmg: 0, range: 0, cd: 0, rate: 1, speed: 0, root, body, fg, bar, w, slow: 0, ...p };
+      const u = { kind, team, x, z, r: p.r || 1, maxHp: p.hp || 1, hp: p.hp || 1, dmg: 0, range: 0, cd: 0, rate: 1, speed: 0, root, body, h: hgt, slow: 0, ...p };
       units.push(u); return u;
     }
 
     const hostile = (a, b) => !b.dead && a.team !== b.team && ((a.team !== 2 && b.team !== 2) || a.kind === "hero" || b.kind === "hero");
+    const open = e => !(e.prot && !e.prot.dead);
     const nearest = (u, rng, pred = () => true) => {
       let best = null, bd = rng;
       for (const e of units) { if (!hostile(u, e) || !pred(e)) continue; const d = dist(u, e) - e.r; if (d < bd) { bd = d; best = e; } }
       return best;
     };
     const hpOf = u => (u.st ? u.st.hp : u.hp);
+    const maxOf = u => (u.st ? u.st.maxHp : u.maxHp);
     const moveToward = (u, tx, tz, speed, dt) => {
       const dx = tx - u.x, dz = tz - u.z, d = Math.hypot(dx, dz);
       if (d < .05) return;
@@ -257,7 +282,8 @@ const start = () => {
 
     function shoot(src, t, dmg, col, crit = false, speed = 32) {
       const m = mk(new THREE.SphereGeometry(.3, 6, 6), col, 1); m.position.set(src.x, 1.8, src.z); scene.add(m);
-      projectiles.push({ x: src.x, y: 1.8, z: src.z, t, dmg, src, m, speed, crit });
+      const proj = { x: src.x, y: 1.8, z: src.z, t, dmg, src, m, speed, crit };
+      projectiles.push(proj); return proj;
     }
 
     function hurt(t, amt, src, crit = false) {
@@ -294,7 +320,7 @@ const start = () => {
 
     function attack(u, t) {
       u.cd = 1 / u.rate; u.body.rotation.y = Math.atan2(t.x - u.x, t.z - u.z);
-      if (u.melee) { hurt(t, u.dmg, u); burst(t.x, 1.4, t.z, 0xffffff, 3, 4); }
+      if (u.melee) { slash(u, t, u.kind === "minion" ? colorOf(u.team) : 0xffffff); hurt(t, u.dmg, u); burst(t.x, 1.4, t.z, 0xffffff, 3, 4); }
       else shoot(u, t, u.dmg, u.kind === "tower" ? colorOf(u.team) : 0xfde68a, false, u.kind === "tower" ? 26 : 22);
     }
 
@@ -322,10 +348,19 @@ const start = () => {
       c.make = make; make(); camps.push(c);
     }
 
+    // Lane waypoints: routes[lane][team], top lane = -1 (-z), bottom lane = 1 (+z); Blue core to Red core, reversed for Red
+    const laneStops = [-53, -46, -39, -32, -25, -18, -11, -5, 0, 5, 11, 18, 25, 32, 39, 46, 53];
+    const makeRoute = lane => {
+      const blueToRed = [new THREE.Vector3(cores[0].x, 0, cores[0].z), ...laneStops.map(x => new THREE.Vector3(x, 0, lane * laneZ(x))), new THREE.Vector3(cores[1].x, 0, cores[1].z)];
+      return [blueToRed, blueToRed.slice().reverse()];
+    };
+    const routes = { [-1]: makeRoute(-1), [1]: makeRoute(1) };
+
     function makeHero(team, isPlayer, lane) {
       const sx = team === 0 ? -1 : 1;
       const u = spawn("hero", team, sx * 54, isPlayer ? 0 : lane * 4, { r: 1, range: 11, st: new Stats(), isPlayer, lane, kills: 0, deaths: 0, cs: 0, respawn: 0, atk: 0, melee: false, recall: 0, rate: 1, dmg: 0 });
       u.b = { as: 0, asM: 0, ms: 0, msM: 0, ult: 0, ultAs: 0, ultMs: 0, ad: 0 }; u.ghost = 0; u.kick = 0;
+      u.pad = { t: 0, spark: 0, hp: 0, mp: 0 };
       u.st.upgrade(isPlayer ? 2 : 0); heroes.push(u); return u;
     }
     const player = makeHero(0, true, 0);
@@ -382,11 +417,52 @@ const start = () => {
       ${["Overclocked Barrage", "Phase Surge", "Rift Canister", "BERSERK"].map((n, i) => `<div class=a-ab data-i=${i} title="${n}"><button class=plus>+</button><span class=cost>${COST[i]}</span><span class=k></span><span class=pips></span><div class=cd></div></div>`).join("")}</div>
       <canvas id=a-mm width=200 height=120></canvas>
       <div id=a-shop class=p><b>SHOP (B recalls)</b><button data-b=ad>+6 Attack Damage 250g</button><button data-b=as>+12% Attack Speed 250g</button><button data-b=hp>+120 Max HP 250g</button><button data-b=ms>+0.6 Move Speed 200g</button></div>`;
+    const barCanvas = document.createElement("canvas");
+    barCanvas.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none";
+    hud.insertBefore(barCanvas, hud.firstChild);
+    const barCtx = barCanvas.getContext("2d"), barVec = new THREE.Vector3();
     const shopEl = hud.querySelector("#a-shop"), mm = hud.querySelector("#a-mm"), mctx = mm.getContext("2d");
     const abs = [...hud.querySelectorAll(".a-ab")];
     abs.forEach((a, i) => { a.querySelector(".plus").onclick = () => upgradeSkill(i); });
     shopEl.querySelectorAll("button").forEach(b => { b.onclick = () => { if (player.st.buy(b.dataset.b)) beep(700, .1, "triangle"); }; });
     const $h = id => hud.querySelector(id);
+
+    function drawBars() {
+      const w = innerWidth, h = innerHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+      const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+      if (barCanvas.width !== pw || barCanvas.height !== ph) { barCanvas.width = pw; barCanvas.height = ph; }
+      barCtx.setTransform(dpr, 0, 0, dpr, 0, 0); barCtx.clearRect(0, 0, w, h);
+      camera.updateMatrixWorld();
+      const sc = clamp(h / 900, .75, 1.3), widths = { minion: 44, camp: 58, hero: 86, tower: 92, core: 130 };
+      barCtx.textAlign = "center"; barCtx.textBaseline = "middle"; barCtx.font = `bold ${Math.round(11 * sc)}px system-ui,sans-serif`;
+      for (const u of units) {
+        if (u.dead || !u.root.visible) continue;
+        const max = maxOf(u), hp = clamp(hpOf(u), 0, max);
+        if (!(max > 0) || !(hp > 0)) continue;
+        barVec.set(u.x, u.h + .8, u.z).project(camera);
+        if (barVec.z >= 1 || barVec.z < -1 || Math.abs(barVec.x) > 1.15 || Math.abs(barVec.y) > 1.15) continue;
+        const bw = (widths[u.kind] || 44) * sc, bh = (u.kind === "hero" ? 9 : 6) * sc;
+        const x = (barVec.x * .5 + .5) * w - bw / 2, y = (-barVec.y * .5 + .5) * h;
+        const fill = u === player ? "#22d3ee" : u.team === player.team ? "#22c55e" : u.team === 2 ? "#facc15" : "#dc143c";
+        barCtx.fillStyle = "#05060a"; barCtx.fillRect(x - 1.5, y - 1.5, bw + 3, bh + 3);
+        barCtx.fillStyle = "#1c1d27"; barCtx.fillRect(x, y, bw, bh);
+        barCtx.fillStyle = fill; barCtx.fillRect(x, y, bw * hp / max, bh);
+        barCtx.fillStyle = "rgba(255,255,255,.2)"; barCtx.fillRect(x, y, bw * hp / max, bh * .35);
+        if (bw / (max / SEGMENT_HP) >= 3) { barCtx.fillStyle = "rgba(0,0,0,.8)"; for (let v = SEGMENT_HP; v < max; v += SEGMENT_HP) barCtx.fillRect(x + bw * v / max - .5, y, 1, bh); }
+        let badgeH = bh;
+        if (u.kind === "hero") {
+          const mh = 4 * sc, my = y + bh + 3, mana = clamp(u.st.mana / u.st.maxMana, 0, 1);
+          barCtx.fillStyle = "#05060a"; barCtx.fillRect(x - 1.5, my - 1.5, bw + 3, mh + 3);
+          barCtx.fillStyle = "#1c1d27"; barCtx.fillRect(x, my, bw, mh);
+          barCtx.fillStyle = "#3b82f6"; barCtx.fillRect(x, my, bw * mana, mh);
+          badgeH = bh + 3 + mh;
+          const rr = 9 * sc, cx = x - rr - 4 * sc, cy = y + badgeH / 2;
+          barCtx.beginPath(); barCtx.arc(cx, cy, rr, 0, Math.PI * 2); barCtx.fillStyle = "#0f0f17"; barCtx.fill();
+          barCtx.lineWidth = 2; barCtx.strokeStyle = fill; barCtx.stroke();
+          barCtx.fillStyle = "#fff"; barCtx.fillText(String(u.st.level), cx, cy + .5);
+        }
+      }
+    }
 
     function drawMinimap() {
       mm.style.transform = `scale(${cfg.mini})`;
@@ -403,15 +479,15 @@ const start = () => {
     }
 
     function updateHud() {
-      const s = player.st;
+      const s = player.st, hpNow = clamp(s.hp, 0, s.maxHp), mpNow = clamp(s.mana, 0, s.maxMana);
       $h("#lv").textContent = s.level;
-      $h("#hpb").style.width = s.hp / s.maxHp * 100 + "%"; $h("#hpt").textContent = `${Math.ceil(s.hp)} / ${s.maxHp}`;
-      $h("#mpb").style.width = s.mana / s.maxMana * 100 + "%"; $h("#mpt").textContent = `${Math.ceil(s.mana)} / ${s.maxMana}`;
+      $h("#hpb").style.width = clamp(hpNow / s.maxHp * 100, 0, 100) + "%"; $h("#hpt").textContent = `${Math.ceil(hpNow)} / ${Math.round(s.maxHp)}`;
+      $h("#mpb").style.width = clamp(mpNow / s.maxMana * 100, 0, 100) + "%"; $h("#mpt").textContent = `${Math.ceil(mpNow)} / ${Math.round(s.maxMana)}`;
       $h("#xpb").style.width = (s.level >= 20 ? 100 : s.xp / s.need * 100) + "%";
       $h("#kda").textContent = `K ${player.kills}  D ${player.deaths}  CS ${player.cs}`;
       $h("#gold").textContent = `Gold ${Math.floor(s.gold)}`;
       const mins = Math.floor(time / 60), secs = String(Math.floor(time % 60)).padStart(2, "0");
-      $h("#a-top").textContent = `${mins}:${secs}   Next wave ${Math.ceil(waveTimer)}s` + (locked ? "   TAMPER LOCK" : "") + (player.dead ? `   Respawn ${Math.ceil(player.respawn)}s` : "");
+      $h("#a-top").textContent = `${mins}:${secs}   Next wave ${Math.max(0, Math.ceil(waveTimer))}s` + (locked ? "   TAMPER LOCK" : "") + (player.dead ? `   Respawn ${Math.ceil(player.respawn)}s` : "");
       abs.forEach((a, i) => {
         const r = s.rank(i), max = i === 3 ? 3 : 6, cd = s.cd(i);
         a.querySelector(".k").textContent = [binds.s1, binds.s2, binds.s3, binds.s4][i].toUpperCase();
@@ -431,7 +507,7 @@ const start = () => {
         u.retreat = s.hp < s.maxHp * .8 && dist(u, home) < 70 ? true : false;
         moveToward(u, home.x, home.z, s.ms, dt); if (dist(u, home) < 8) u.retreat = s.hp < s.maxHp * .9; return;
       }
-      const foe = nearest(u, 13, e => e.kind === "hero") || nearest(u, 12, e => e.kind === "minion" || e.kind === "tower" || e.kind === "core");
+      const foe = nearest(u, 13, e => e.kind === "hero") || nearest(u, 12, e => (e.kind === "minion" || e.kind === "tower" || e.kind === "core") && open(e));
       if (foe) {
         const d = dist(u, foe);
         if (d > u.range - 1) moveToward(u, foe.x, foe.z, aspdSpeed(u), dt);
@@ -447,7 +523,7 @@ const start = () => {
     function fireHero(u, t) {
       const s = u.st; let d = s.ad * (u.b.ad > 0 ? 1.15 : 1); const crit = Math.random() < .12; if (crit) d *= 1.75;
       u.cd = 1 / aspd(u); u.kick = .3; u.body.rotation.y = Math.atan2(t.x - u.x, t.z - u.z);
-      shoot(u, t, d, u.b.as > 0 ? 0xe879f9 : 0xa78bfa, crit);
+      shoot(u, t, d, u.b.as > 0 ? 0xe879f9 : 0xa78bfa, crit).refund = AUTO_MANA;
       if (u.b.as > 0) shoot(u, t, d * .3, 0xf0abfc, false, 40);
       beep(crit ? 700 : 520, .06, "square", .08, -200);
     }
@@ -470,16 +546,61 @@ const start = () => {
       render(dt);
     }
 
+    function advanceWaypoint(u) {
+      const route = u.path, end = route.length - 1;
+      while (u.wp < end) {
+        const cur = route[u.wp], next = route[u.wp + 1];
+        const reached = Math.hypot(u.x - cur.x, u.z - cur.z) < 1.5;
+        const passed = Math.hypot(u.x - next.x, u.z - next.z) < Math.hypot(cur.x - next.x, cur.z - next.z) * .6;
+        if (reached || passed) u.wp++; else break;
+      }
+    }
+
+    function minionStep(u, dt) {
+      const speed = u.speed * (u.slow > 0 ? .6 : 1);
+      let foe = u.focus && !u.focus.dead && dist(u, u.focus) - u.focus.r < 11 ? u.focus : null;
+      u.scan -= dt;
+      if (!foe || (foe.kind !== "minion" && u.scan <= 0)) {
+        u.scan = .4;
+        foe = nearest(u, 9, e => e.kind === "minion") || nearest(u, 9, open);
+      }
+      u.focus = foe;
+      if (foe) {
+        if (dist(u, foe) - foe.r > u.range) moveToward(u, foe.x, foe.z, speed, dt);
+        else if (u.cd <= 0) attack(u, foe);
+        return;
+      }
+      advanceWaypoint(u);
+      const target = u.path[u.wp];
+      moveToward(u, target.x, target.z, speed, dt);
+    }
+
+    function fountain(u, dt) {
+      const s = u.st, hp0 = s.hp, mp0 = s.mana, pad = u.pad;
+      s.refill(FOUNTAIN_RATE * dt);
+      const gainedHp = s.hp - hp0, gainedMp = s.mana - mp0;
+      if (gainedHp <= 0 && gainedMp <= 0) { pad.t = 0; pad.hp = 0; pad.mp = 0; return; }
+      pad.hp += gainedHp; pad.mp += gainedMp; pad.t += dt; pad.spark -= dt;
+      if (pad.spark <= 0) { pad.spark = .06; sparkle(u.x, u.z, 0x4ade80); sparkle(u.x, u.z, 0x60a5fa); }
+      if (pad.t >= .5) {
+        if (u === player) {
+          if (pad.hp >= 1) float(u.x - 1.4, u.z, "+" + Math.round(pad.hp) + " HP", "#4ade80", 3.4);
+          if (pad.mp >= 1) float(u.x + 1.4, u.z, "+" + Math.round(pad.mp) + " MP", "#60a5fa", 3);
+        }
+        pad.t = 0; pad.hp = 0; pad.mp = 0;
+      }
+    }
+
     function step(dt) {
       time += dt; waveTimer -= dt;
       if (waveTimer <= 0) {
-        waveTimer = 30; wave++;
+        waveTimer += WAVE_GAP; wave++;
         for (const team of [0, 1]) for (const lane of [-1, 1]) for (let k = 0; k < 5; k++) queue.push({ at: time + k * .8, team, lane, ranged: k >= 3 });
       }
       for (let i = queue.length - 1; i >= 0; i--) {
         const q = queue[i]; if (q.at > time) continue; queue.splice(i, 1);
-        const sx = q.team === 0 ? -1 : 1, x0 = sx * 52;
-        spawn("minion", q.team, x0, q.lane * laneZ(x0), { hp: 280 + wave * 10, dmg: q.ranged ? 20 : 16, range: q.ranged ? 8 : 2.2, melee: !q.ranged, ranged: q.ranged, rate: .9, speed: 4.5, lane: q.lane, r: .8 });
+        const route = routes[q.lane][q.team], base = route[0], sx = q.team === 0 ? 1 : -1;
+        spawn("minion", q.team, base.x + sx * 4, q.lane * 3, { hp: 280 + wave * 10, dmg: q.ranged ? 20 : 16, range: q.ranged ? 8 : 2.2, melee: !q.ranged, ranged: q.ranged, rate: .9, speed: 4.5, lane: q.lane, r: .8, path: route, wp: 1, scan: 0, focus: null });
       }
       camps.forEach(c => { if (c.unit.dead) { c.timer -= dt; if (c.timer <= 0) c.make(); } });
 
@@ -489,11 +610,8 @@ const start = () => {
       for (const u of units) {
         if (u.dead && u.kind !== "hero") continue;
         u.cd -= dt; u.slow -= dt; u.kick = Math.max(0, (u.kick || 0) - dt * 2);
-        if (u.kind === "minion") {
-          const foe = nearest(u, 9);
-          if (foe) { if (dist(u, foe) - foe.r > u.range) moveToward(u, foe.x, foe.z, u.speed * (u.slow > 0 ? .6 : 1), dt); else if (u.cd <= 0) attack(u, foe); }
-          else { const sx = u.team === 0 ? 1 : -1, tx = Math.max(-W, Math.min(W, u.x + sx * 6)); moveToward(u, tx, u.lane * laneZ(tx), u.speed, dt); }
-        } else if (u.kind === "tower") {
+        if (u.kind === "minion") minionStep(u, dt);
+        else if (u.kind === "tower") {
           const foe = nearest(u, u.range, e => e.kind === "minion") || nearest(u, u.range);
           u.line.visible = !!foe;
           if (foe) { u.line.geometry.setFromPoints([new THREE.Vector3(u.x, 6, u.z), new THREE.Vector3(foe.x, 1.5, foe.z)]); if (u.cd <= 0) attack(u, foe); }
@@ -515,7 +633,11 @@ const start = () => {
         }
         if (p.t.dead) { scene.remove(p.m); projectiles.splice(i, 1); continue; }
         const dx = p.t.x - p.x, dz = p.t.z - p.z, d = Math.hypot(dx, dz);
-        if (d < .8 + p.t.r * .3) { hurt(p.t, p.dmg, p.src, p.crit); scene.remove(p.m); projectiles.splice(i, 1); continue; }
+        if (d < .8 + p.t.r * .3) {
+          hurt(p.t, p.dmg, p.src, p.crit);
+          if (p.refund && p.src.st) p.src.st.gainMana(p.refund);
+          scene.remove(p.m); projectiles.splice(i, 1); continue;
+        }
         p.x += dx / d * p.speed * dt; p.z += dz / d * p.speed * dt; p.m.position.set(p.x, 1.8, p.z);
       }
 
@@ -535,8 +657,8 @@ const start = () => {
       if (u.dead) { u.respawn -= dt; if (u.respawn <= 0) { u.dead = false; s.restore(); u.root.visible = true; const sx = u.team === 0 ? -1 : 1; u.x = sx * 54; u.z = 0; } return; }
       s.tick(dt);
       for (const k of ["as", "ms", "ult", "ad"]) u.b[k] = Math.max(0, u.b[k] - dt);
-      const home = cores[u.team];
-      if (dist(u, home) < 9) { s.heal(40 * dt); }
+      const pad = pads[u.team];
+      if (Math.hypot(u.x - pad.x, u.z - pad.z) < pad.r) fountain(u, dt);
       u.body.scale.set(1, 1, 1 - u.kick);
       if (u.b.ms > 0 || u.b.ult > 0) { u.ghost -= dt; if (u.ghost <= 0) { u.ghost = .08; burst(u.x, 1, u.z, u.b.ult > 0 ? 0xdc2626 : 0x38bdf8, 1, 1); } }
       if (u.b.as > 0 && Math.random() < .3) burst(u.x + .7, 1.4, u.z, 0xa78bfa, 1, 2);
@@ -557,15 +679,14 @@ const start = () => {
     function render(dt) {
       for (const u of units) {
         if (u.dead) continue;
-        u.root.position.set(u.x, 0, u.z); u.bar.quaternion.copy(camera.quaternion);
-        u.fg.scale.x = Math.max(.001, hpOf(u) / u.maxHp * u.w);
+        u.root.position.set(u.x, 0, u.z);
       }
       for (let i = fx.length - 1; i >= 0; i--) {
         const e = fx[i]; e.t += dt; const k = e.t / e.dur; e.m.scale.setScalar(.5 + e.r * k); e.m.material.opacity = 1 - k;
         if (k >= 1) { scene.remove(e.m); fx.splice(i, 1); }
       }
       for (let i = particles.length - 1; i >= 0; i--) {
-        const p = particles[i]; p.life -= dt; p.vy -= 18 * dt;
+        const p = particles[i]; p.life -= dt; if (!p.rise) p.vy -= 18 * dt;
         p.m.position.x += p.vx * dt; p.m.position.y = Math.max(.1, p.m.position.y + p.vy * dt); p.m.position.z += p.vz * dt; p.m.scale.setScalar(Math.max(.01, p.life * 2));
         if (p.life <= 0) { scene.remove(p.m); particles.splice(i, 1); }
       }
@@ -574,13 +695,13 @@ const start = () => {
       else { const sp = 30 * dt; if (mouse.x < 20) camX -= sp; if (mouse.x > innerWidth - 20) camX += sp; if (mouse.y < 20) camZ -= sp; if (mouse.y > innerHeight - 20) camZ += sp; }
       const pitch = 55 * rad, D = 40;
       camera.position.set(camX + (Math.random() - .5) * shake, Math.sin(pitch) * D + (Math.random() - .5) * shake, camZ + Math.cos(pitch) * D);
-      camera.lookAt(camX, 0, camZ);
+      camera.lookAt(camX, 0, camZ); camera.updateMatrixWorld();
       for (let i = floats.length - 1; i >= 0; i--) {
         const f = floats[i]; f.t += dt; v3.set(f.x, f.y + f.t * 2, f.z).project(camera);
         f.el.style.left = (v3.x * .5 + .5) * innerWidth + "px"; f.el.style.top = (-v3.y * .5 + .5) * innerHeight + "px"; f.el.style.opacity = 1 - f.t;
         if (f.t >= 1) { f.el.remove(); floats.splice(i, 1); }
       }
-      updateHud(); drawMinimap(); renderer.render(scene, camera);
+      drawBars(); updateHud(); drawMinimap(); renderer.render(scene, camera);
     }
     requestAnimationFrame(frame);
   }
