@@ -26,7 +26,7 @@ const SKILLSHOT_RANGE = 16, STUN_TIME = 2, BOLT_SPEED = 48, LANCE_SPEED = 44;
 const SNARE_RADIUS = 5.5, SNARE_DELAY = .35, SNARE_AP_RATIO = .65;
 const ECHO_TIME = 4, ECHO_SPEED = .45, ECHO_SPEED_TIME = 2.5;
 const MOMENTUM_MAX = 50, MOMENTUM_SPEED = .015, MOMENTUM_AP = 1.2, LANCE_AP_RATIO = .75, NOVA_RADIUS = 9;
-const ANNOUNCE_MS = 3500, ANNOUNCE_QUEUED_MS = 1800, MULTI_KILL_WINDOW = 10;
+const ANNOUNCE_MS = 3500, ANNOUNCE_QUEUED_MS = 1800, MULTI_KILL_WINDOW = 10, ASSIST_WINDOW = 10;
 const MINION_SPACING = 1.85;
 const HEAVY_IMPACT_DAMAGE = 18, OVERLORD_CRIT = 2.15, PHASE_BOLT_RATIO = .35;
 const SURGE_MANA = 25, SURGE_SPEED = .15, SURGE_TIME = 1.5, SURGE_COOLDOWN = 4;
@@ -42,6 +42,7 @@ const OVERDRIVE_AP = Object.freeze([0, .25, .4, .55]), OVERDRIVE_HASTE = Object.
 const VEXAR_RIFT_AP = .22, KAELEN_LUNGE_AP = .65;
 const WALL_CELL = 8, WALL_RADIUS = 1.5, WALL_OFFSET = 6.3;
 const LANE_GAPS = Object.freeze([-88, -44, 0, 44, 88]), LANE_GAP_HALF = 7.5;
+const PROFILE_KEY = "aether_profile_v1";
 
 const JUNGLE_MONSTERS = deepFreeze({
   stalker: { name: "Shadow Stalker", hp: 520, r: 1.4, dmg: 34, range: 3, rate: 1.3, speed: 6.6 },
@@ -240,6 +241,236 @@ function beep(freq, duration = .1, type = "square", volume = .12, slide = 0) {
   } catch (error) { /* audio unavailable */ }
 }
 
+// Persistent player profile stored in localStorage under aether_profile_v1.
+const xpForLevel = level => 100 + level * 50;
+const defaultProfile = () => ({ name: "PLAYER", level: 1, xp: 0, matches: 0, wins: 0, last: "", records: {} });
+const loadProfile = () => {
+  const profile = defaultProfile();
+  const whole = (value, max) => Math.min(max, Math.max(0, Math.floor(Number(value)) || 0));
+  try {
+    const saved = JSON.parse(localStorage.getItem(PROFILE_KEY));
+    if (saved && typeof saved === "object") {
+      if (typeof saved.name === "string") profile.name = cleanText(saved.name, 14).trim() || profile.name;
+      profile.level = Math.max(1, whole(saved.level, 99)); profile.xp = whole(saved.xp, 1e7);
+      profile.matches = whole(saved.matches, 1e6); profile.wins = whole(saved.wins, 1e6);
+      if (CHAMPION_IDS.includes(saved.last)) profile.last = saved.last;
+      for (const id of CHAMPION_IDS) {
+        const record = saved.records && saved.records[id];
+        if (record && typeof record === "object") profile.records[id] = { k: whole(record.k, 999), d: whole(record.d, 999), a: whole(record.a, 999), cs: whole(record.cs, 9999) };
+      }
+    }
+  } catch (error) { /* storage unavailable or corrupt */ }
+  profile.xp = Math.min(profile.xp, xpForLevel(profile.level) - 1);
+  return profile;
+};
+const profile = loadProfile();
+const saveProfile = () => { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(profile)); } catch (error) { /* storage unavailable */ } };
+
+// Awards XP and updates the best K/D/A and CS for the champion that was played.
+const recordMatch = ({ champion, k, d, a, cs, win }) => {
+  const xp = Math.round(55 + (win ? 60 : 0) + k * 10 + a * 5 + cs * .5);
+  const score = (kills, deaths, assists) => (kills + assists) / Math.max(1, deaths);
+  profile.matches++; if (win) profile.wins++;
+  if (CHAMPION_IDS.includes(champion)) {
+    profile.last = champion;
+    const best = profile.records[champion];
+    if (!best) profile.records[champion] = { k, d, a, cs };
+    else {
+      if (score(k, d, a) > score(best.k, best.d, best.a)) { best.k = k; best.d = d; best.a = a; }
+      best.cs = Math.max(best.cs, cs);
+    }
+  }
+  profile.xp += xp;
+  let levels = 0;
+  while (profile.level < 99 && profile.xp >= xpForLevel(profile.level)) { profile.xp -= xpForLevel(profile.level); profile.level++; levels++; }
+  if (profile.level >= 99) profile.xp = Math.min(profile.xp, xpForLevel(99) - 1);
+  saveProfile();
+  return { xp, levels };
+};
+
+// Live 3D map backdrop shown behind the menu and pre-game screens; fully disposed once a match starts.
+let backdrop = null;
+
+function stopBackdrop() {
+  if (backdrop) { backdrop.stop(); backdrop = null; }
+}
+
+function startBackdrop() {
+  if (backdrop || !window.THREE) return;
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (error) { return; }
+  renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
+  renderer.domElement.style.cssText = "position:fixed;left:0;top:0;display:block;z-index:1";
+  document.body.appendChild(renderer.domElement);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x07070f); scene.fog = new THREE.Fog(0x07070f, 120, 320);
+  const camera = new THREE.PerspectiveCamera(50, 1, .1, 600);
+  const resize = () => {
+    const width = Math.max(1, innerWidth), height = Math.max(1, innerHeight);
+    renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix();
+  };
+  resize(); addEventListener("resize", resize);
+  scene.add(new THREE.HemisphereLight(0xa5b4fc, 0x1a2e1a, .95));
+  const sun = new THREE.DirectionalLight(0xfff1dc, .8); sun.position.set(60, 100, 40); scene.add(sun);
+
+  const FOG_W = 400, FOG_H = 220, CORE_X = 165;
+  const laneZ = x => 18 + 54 * (1 - (x / 180) ** 2);
+  const edgeZ = x => 14 + 84 * Math.max(0, 1 - (x / 185) ** 2);
+  const colorOf = team => (team === 0 ? 0x22d3ee : 0xef4444);
+  const material = (color, glow = .15, extra = {}) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: glow, flatShading: true, roughness: .7, metalness: .2, ...extra });
+
+  const outline = [];
+  for (let x = -185; x <= 185; x += 5) outline.push([x, edgeZ(x)]);
+  for (let x = 185; x >= -185; x -= 5) outline.push([x, -edgeZ(x)]);
+  const ground = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(outline.map(p => new THREE.Vector2(p[0], p[1])))), new THREE.MeshStandardMaterial({ color: 0x15281d, roughness: 1, side: THREE.DoubleSide }));
+  ground.rotation.x = -Math.PI / 2; scene.add(ground);
+
+  const strip = (points, width, y, stripMaterial) => {
+    const positions = [], indices = [];
+    points.forEach((point, i) => {
+      const prev = points[Math.max(0, i - 1)], next = points[Math.min(points.length - 1, i + 1)];
+      const tx = next.x - prev.x, tz = next.z - prev.z, size = Math.hypot(tx, tz) || 1;
+      const nx = -tz / size * width / 2, nz = tx / size * width / 2;
+      positions.push(point.x + nx, y, point.z + nz, point.x - nx, y, point.z - nz);
+      if (i < points.length - 1) { const b = i * 2; indices.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices); geometry.computeVertexNormals();
+    scene.add(new THREE.Mesh(geometry, stripMaterial));
+  };
+  const laneMaterial = material(0x2a2c40, .12, { side: THREE.DoubleSide });
+  const edgeMaterial = new THREE.MeshBasicMaterial({ color: 0x8b5cf6, transparent: true, opacity: .65, side: THREE.DoubleSide });
+  for (const lane of [-1, 1]) {
+    const points = [];
+    for (let x = -CORE_X; x <= CORE_X; x += 4) points.push({ x, z: lane * laneZ(x) });
+    strip(points, 9, .08, laneMaterial);
+  }
+  for (const side of [-1, 1]) {
+    const border = [];
+    for (let x = -184; x <= 184; x += 4) border.push({ x, z: side * (edgeZ(x) - 1.4) });
+    strip(border, 1.6, .12, edgeMaterial);
+  }
+
+  // Rocky rim around the arena.
+  const rimSpots = [];
+  outline.forEach((point, i) => {
+    const next = outline[(i + 1) % outline.length], length = Math.hypot(next[0] - point[0], next[1] - point[1]);
+    const steps = Math.max(1, Math.round(length / 5));
+    for (let k = 0; k < steps; k++) rimSpots.push([point[0] + (next[0] - point[0]) * k / steps, point[1] + (next[1] - point[1]) * k / steps]);
+  });
+  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), material(0x2b2d3f, .05), rimSpots.length);
+  const dummy = new THREE.Object3D();
+  rimSpots.forEach(([x, z], i) => {
+    const size = 2 + Math.random() * 1.6, outward = Math.abs(x) > 183 ? [Math.sign(x) * 3, 0] : [0, (Math.sign(z) || 1) * 3];
+    dummy.position.set(x + outward[0], size * .5, z + outward[1]); dummy.rotation.set(Math.random(), Math.random() * 6, 0);
+    dummy.scale.set(size, size * (.8 + Math.random() * .6), size); dummy.updateMatrix(); rocks.setMatrixAt(i, dummy.matrix);
+  });
+  rocks.frustumCulled = false; scene.add(rocks);
+
+  const bodies = [], spinners = [];
+  const makeStructure = (kind, team, x, z, scale) => {
+    const group = new THREE.Group(), stone = material(0x4b5068, .08), dark = material(0x24263a, .05), glow = material(colorOf(team), .9);
+    const add = (geometry, mat, y) => { const mesh = new THREE.Mesh(geometry, mat); mesh.position.y = y; group.add(mesh); return mesh; };
+    add(new THREE.CylinderGeometry(2.1, 2.5, .8, 8), dark, .4);
+    add(new THREE.CylinderGeometry(1.35, 1.75, 2.6, 6), stone, 2.1);
+    add(new THREE.CylinderGeometry(.92, 1.25, 2.1, 6), stone, 4.7);
+    const crystal = add(new THREE.OctahedronGeometry(.95), glow, 7.7); crystal.scale.y = 1.4;
+    const halo = add(new THREE.TorusGeometry(1.5, .1, 6, 28), glow, 7.7); halo.rotation.x = Math.PI / 2;
+    group.position.set(x, 0, z); group.scale.setScalar(scale); scene.add(group);
+    spinners.push(crystal);
+    bodies.push({ kind, team, x, z, structure: true, stealth: false, fogHidden: false, group });
+  };
+  for (const team of [0, 1]) {
+    const side = team === 0 ? -1 : 1;
+    makeStructure("core", team, side * CORE_X, 0, 1.9);
+    makeStructure("tower", team, side * 142, 0, 1.15);
+    for (const lane of [-1, 1]) for (const tx of [70, 112]) makeStructure("tower", team, side * tx, lane * laneZ(side * tx), 1);
+  }
+
+  const makeWalker = (team, hero) => {
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.ConeGeometry(hero ? .8 : .6, hero ? 3 : 1.8, 6), material(colorOf(team), .35)); body.position.y = hero ? 1.5 : .9; group.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(hero ? .5 : .35, 8, 6), material(0xe5e7eb, .2)); head.position.y = hero ? 3.4 : 2.1; group.add(head);
+    scene.add(group); return group;
+  };
+  const walkers = [];
+  for (const team of [0, 1]) for (const lane of [-1, 1]) for (let i = 0; i < 5; i++) {
+    const dir = team === 0 ? 1 : -1, hero = i === 4;
+    const walker = {
+      kind: hero ? "hero" : "minion", team, lane, dir, speed: hero ? 7.5 : 6, offset: i % 2 ? 1.2 : -1.2, structure: false, stealth: false, fogHidden: false,
+      x: -dir * (150 - i * 6 - (hero ? 22 : 0)), z: 0, group: makeWalker(team, hero)
+    };
+    walkers.push(walker); bodies.push(walker);
+  }
+
+  // Fog of War shroud over the ground, lifted around allied (blue) vision like in a match.
+  const fogCanvas = document.createElement("canvas"); fogCanvas.width = 512; fogCanvas.height = 282;
+  const fogCtx = fogCanvas.getContext("2d"), fogTexture = new THREE.CanvasTexture(fogCanvas);
+  const fogPlane = new THREE.Mesh(new THREE.PlaneGeometry(FOG_W, FOG_H), new THREE.MeshBasicMaterial({ map: fogTexture, transparent: true, depthWrite: false }));
+  fogPlane.rotation.x = -Math.PI / 2; fogPlane.position.y = .45; fogPlane.renderOrder = 2; scene.add(fogPlane);
+
+  const watchedBy = (watchers, body) => watchers.some(watcher => Math.hypot(watcher.x - body.x, watcher.z - body.z) <= VISION_RANGE[watcher.kind]);
+  const computeBackdropVision = () => {
+    const watchers = bodies.filter(body => body.team === 0 && VISION_RANGE[body.kind]);
+    for (const body of bodies) {
+      body.fogHidden = !(body.team === 0 || body.structure || (!body.stealth && watchedBy(watchers, body)));
+      body.group.visible = !body.fogHidden;
+    }
+    return watchers;
+  };
+  const drawFog = watchers => {
+    const width = fogCanvas.width, height = fogCanvas.height, scaleX = width / FOG_W, scaleY = height / FOG_H;
+    fogCtx.globalCompositeOperation = "source-over"; fogCtx.clearRect(0, 0, width, height);
+    fogCtx.fillStyle = "rgba(3,4,10,.6)"; fogCtx.fillRect(0, 0, width, height);
+    fogCtx.globalCompositeOperation = "destination-out";
+    for (const watcher of watchers) {
+      const range = VISION_RANGE[watcher.kind];
+      fogCtx.save(); fogCtx.translate((watcher.x + FOG_W / 2) * scaleX, (watcher.z + FOG_H / 2) * scaleY); fogCtx.scale(scaleX, scaleY);
+      const gradient = fogCtx.createRadialGradient(0, 0, range * .55, 0, 0, range);
+      gradient.addColorStop(0, "rgba(0,0,0,1)"); gradient.addColorStop(1, "rgba(0,0,0,0)");
+      fogCtx.fillStyle = gradient; fogCtx.beginPath(); fogCtx.arc(0, 0, range, 0, Math.PI * 2); fogCtx.fill();
+      fogCtx.restore();
+    }
+    fogCtx.globalCompositeOperation = "source-over"; fogTexture.needsUpdate = true;
+  };
+
+  let angle = Math.random() * 6.28, elapsed = 0, visionTimer = 0, frameId = 0, last = performance.now();
+  const loop = now => {
+    frameId = requestAnimationFrame(loop);
+    const dt = Math.min(.1, (now - last) / 1000); last = now;
+    if (document.hidden) return;
+    elapsed += dt; angle += dt * .06;
+    for (const walker of walkers) {
+      walker.x += walker.dir * walker.speed * dt;
+      if (walker.x * walker.dir > 150) walker.x = -walker.dir * 150;
+      walker.z = walker.lane * laneZ(walker.x) + walker.offset;
+      walker.group.position.set(walker.x, Math.abs(Math.sin(elapsed * 6 + walker.x)) * .12, walker.z);
+      walker.group.rotation.y = walker.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+    }
+    spinners.forEach((crystal, i) => { crystal.rotation.y += dt * 1.6; crystal.position.y = 7.7 + Math.sin(elapsed * 2 + i) * .25; });
+    visionTimer -= dt;
+    if (visionTimer <= 0) { visionTimer = .2; drawFog(computeBackdropVision()); }
+    const targetX = Math.sin(angle * .7) * 40, targetZ = Math.cos(angle * .5) * 15;
+    camera.position.set(targetX + Math.cos(angle) * 115, 72 + Math.sin(angle * .8) * 10, targetZ + Math.sin(angle) * 85);
+    camera.lookAt(targetX, 0, targetZ);
+    renderer.render(scene, camera);
+  };
+  frameId = requestAnimationFrame(loop);
+
+  backdrop = {
+    stop() {
+      cancelAnimationFrame(frameId); removeEventListener("resize", resize);
+      scene.traverse(object => {
+        if (object.geometry) object.geometry.dispose();
+        if (object.material) [].concat(object.material).forEach(mat => { if (mat.map) mat.map.dispose(); mat.dispose(); });
+      });
+      fogTexture.dispose(); renderer.dispose();
+      if (renderer.forceContextLoss) renderer.forceContextLoss();
+      renderer.domElement.remove();
+    }
+  };
+}
+
 class Stats {
   #champion; #hp; #maxHp; #mana; #maxMana; #manaRegen; #gold = 300; #xp = 0; #level = 1;
   #attackDamage; #attackSpeed; #moveSpeed; #lifesteal = 0; #critChance = BASE_CRIT; #abilityPower = 0; #skillPoints = 1; #ultPoints = 0;
@@ -349,20 +580,50 @@ const start = items => {
   css.textContent = `
   #a-ui{position:fixed;inset:0;font:14px system-ui,sans-serif;color:#e5e7eb;user-select:none;z-index:10}
   #a-ui.in-game{pointer-events:none}
-  #a-ui .a-screen{position:absolute;inset:0;background:#0f0f17;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;pointer-events:auto}
-  #a-ui h1{color:#8b5cf6;letter-spacing:6px;margin:0 0 12px} #a-ui h2{margin:0;color:#c4b5fd}
-  #a-ui button{background:#1a1a28;color:#e5e7eb;border:1px solid #8b5cf6;padding:9px 22px;cursor:pointer;min-width:200px}
+  #a-ui .a-screen{position:absolute;inset:0;background:radial-gradient(ellipse at center,#0f0f17f2 0%,#0f0f17b8 60%,#0f0f1780 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;pointer-events:auto}
+  #a-ui .a-screen.in{animation:a-in 220ms cubic-bezier(.22,1,.36,1) backwards}
+  #a-ui .a-screen.out{animation:a-out 220ms cubic-bezier(.22,1,.36,1) forwards;pointer-events:none}
+  #a-ui .a-screen.in>*,#a-ui .a-screen.in .a-cards>*,#a-ui .a-screen.in .a-stagger>*{animation:a-rise 220ms cubic-bezier(.22,1,.36,1) backwards}
+  @keyframes a-in{from{opacity:0;transform:translateX(28px) scale(.97)}to{opacity:1;transform:none}}
+  @keyframes a-out{from{opacity:1;transform:none}to{opacity:0;transform:translateX(-28px) scale(.97)}}
+  @keyframes a-rise{from{opacity:0;transform:translateY(14px) scale(.96)}to{opacity:1;transform:none}}
+  #a-ui h1{color:#8b5cf6;letter-spacing:6px;margin:0 0 12px;text-shadow:0 0 18px #8b5cf666,0 0 2px #22d3ee} #a-ui h2{margin:0;color:#c4b5fd}
+  #a-ui button{background:#1a1a28;color:#e5e7eb;border:1px solid #8b5cf6;padding:9px 22px;cursor:pointer;min-width:200px;transition:transform .14s cubic-bezier(.22,1,.36,1),background .14s,border-color .14s,box-shadow .14s}
   #a-ui button:hover{background:#8b5cf6} #a-ui input[type=text]{background:#1a1a28;color:#fff;border:1px solid #444;padding:8px;text-transform:uppercase;width:90px}
+  #a-ui .a-screen button:hover{transform:translateY(-2px);border-color:#22d3ee;box-shadow:0 0 14px #22d3ee55}
+  #a-ui .a-screen button:active{transform:scale(.98);box-shadow:none}
+  #a-ui .a-screen button:disabled{opacity:.6;transform:none;box-shadow:none}
   #a-ui .row{display:flex;gap:10px;align-items:center} #a-ui .grid{display:grid;grid-template-columns:repeat(4,110px);gap:10px}
   #a-ui .slot{height:90px;border:1px dashed #444;display:flex;align-items:center;justify-content:center;color:#777;text-align:center;font-size:12px}
   #a-ui .slot.on{border:1px solid #8b5cf6;color:#c4b5fd}
   #a-ui .a-select{justify-content:flex-start;overflow:auto;padding:16px;box-sizing:border-box}
   .a-select>*{flex-shrink:0} .a-cards{display:flex;flex-wrap:wrap;gap:18px;justify-content:center;margin-top:8px}
-  .a-card{width:150px;box-sizing:border-box;background:#161622;border:2px solid #333348;border-radius:10px;padding:12px 10px 10px;cursor:pointer;text-align:center}
+  .a-card{width:150px;box-sizing:border-box;background:#161622;border:2px solid #333348;border-radius:10px;padding:12px 10px 10px;cursor:pointer;text-align:center;transition:transform .14s cubic-bezier(.22,1,.36,1),border-color .14s,box-shadow .14s}
   .a-card.on{border-color:#8b5cf6;box-shadow:0 0 18px #8b5cf699}
+  #a-ui .a-card:hover{transform:translateY(-2px);border-color:#22d3ee;box-shadow:0 0 16px #22d3ee55}
+  #a-ui .a-card:active{transform:scale(.98)}
   .a-portrait{width:120px;height:120px;margin:0 auto 8px;border-radius:50%;overflow:hidden;border:2px solid #8b5cf6;background:#0f0f17}
   .a-portrait svg{width:100%;height:100%;display:block}
   .a-card h3{margin:0 0 6px;color:#c4b5fd;font-size:16px} .a-tag{display:inline-block;border:1px solid #8b5cf6;color:#c4b5fd;font-size:11px;padding:2px 8px}
+  #a-ui .a-menuscreen{display:grid;grid-template-columns:1fr minmax(260px,1.1fr) 1fr;grid-template-rows:auto 1fr auto;align-items:stretch;justify-content:stretch;gap:16px;padding:28px 40px;box-sizing:border-box;background:linear-gradient(90deg,#0f0f17f2 0%,#0f0f17a8 50%,#0f0f1766 100%)}
+  .a-left{grid-column:1;grid-row:1/4;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:12px}
+  #a-ui .a-left h1{font-size:44px;line-height:1.1;margin:0 0 16px;text-shadow:0 0 22px #8b5cf6aa,2px 2px 0 #22d3ee55}
+  #a-ui .a-left button{min-width:230px;text-align:left;letter-spacing:3px;padding:12px 24px}
+  .a-panel{background:#0f0f17e8;border:1px solid #8b5cf6;border-radius:10px;padding:14px 16px;box-shadow:0 0 24px #8b5cf622;box-sizing:border-box}
+  .a-profile{grid-column:3;grid-row:1;justify-self:end;width:250px}
+  #a-ui .a-profile input[type=text]{width:100%;box-sizing:border-box;text-transform:none;font-size:16px;font-weight:bold;color:#c4b5fd;border-color:#8b5cf6}
+  #a-ui .a-profile input[type=text]:focus{outline:none;border-color:#22d3ee;box-shadow:0 0 10px #22d3ee55}
+  .a-lvl{margin-top:8px;font-size:12px;letter-spacing:2px;color:#22d3ee;display:flex;justify-content:space-between}
+  .a-xp{height:8px;background:#222;margin:6px 0 2px;border-radius:4px;overflow:hidden} .a-xp i{display:block;height:100%;background:linear-gradient(90deg,#8b5cf6,#22d3ee)}
+  .a-xpt{font-size:11px;color:#9ca3af}
+  .a-champ{grid-column:2;grid-row:1/4;align-self:center;justify-self:center;width:260px;text-align:center}
+  #a-ui .a-champ .a-portrait{width:150px;height:150px;border-color:#22d3ee;box-shadow:0 0 22px #22d3ee44}
+  .a-champ .a-label{font-size:11px;letter-spacing:3px;color:#9ca3af;margin-bottom:10px}
+  .a-rec{margin-top:10px;font-size:12px;color:#9ca3af;line-height:1.7} .a-rec b{color:#22d3ee}
+  .a-quick{grid-column:3;grid-row:3;justify-self:end;align-self:end;width:250px;display:flex;flex-direction:column;gap:6px}
+  .a-quick .a-label{font-size:11px;letter-spacing:3px;color:#9ca3af} .a-qline{font-size:12px;color:#c4b5fd} .a-qline b{color:#22d3ee}
+  #a-ui .a-quick button{min-width:0;width:100%;margin-top:6px}
+  @media(max-width:820px){#a-ui .a-menuscreen{grid-template-columns:1fr;grid-template-rows:none;overflow:auto;padding:18px}.a-left,.a-profile,.a-champ,.a-quick{grid-column:1;grid-row:auto;justify-self:stretch;width:auto}}
   #a-hud{position:absolute;inset:0;pointer-events:none}
   #a-hud .p{background:#0f0f17cc;border:1px solid #8b5cf6;padding:6px 10px}
   #a-top{position:absolute;top:8px;left:50%;transform:translateX(-50%);white-space:pre}
@@ -401,7 +662,7 @@ const start = items => {
   .a-tabcols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
   .a-team h3{margin:0 0 6px;font-size:15px;letter-spacing:3px}
   .a-team.blue h3{color:#22d3ee} .a-team.red h3{color:#ef4444}
-  .a-row{display:grid;grid-template-columns:40px minmax(70px,1fr) 38px 56px 52px auto;gap:8px;align-items:center;padding:4px 6px;border-bottom:1px solid #26263a;font-size:12px}
+  .a-row{display:grid;grid-template-columns:40px minmax(70px,1fr) 38px 72px 52px auto;gap:8px;align-items:center;padding:4px 6px;border-bottom:1px solid #26263a;font-size:12px}
   .a-row.head{color:#9ca3af;font-size:10px;letter-spacing:1px;border-bottom:1px solid #8b5cf6}
   .a-row.me{background:#1a1a2c} .a-row.dead{opacity:.5}
   .a-sport{width:38px;height:38px;border-radius:50%;overflow:hidden;border:1px solid #8b5cf6} .a-sport svg{width:100%;height:100%;display:block}
@@ -411,7 +672,18 @@ const start = items => {
   .a-f{position:absolute;font-weight:bold;text-shadow:0 0 3px #000;transform:translate(-50%,-50%)}`;
   document.head.appendChild(css);
   const ui = document.createElement("div"); ui.id = "a-ui"; document.body.appendChild(ui);
-  const screen = html => { ui.innerHTML = `<div class="a-screen">${html}</div>`; return ui.firstChild; };
+  startBackdrop();
+  if (!backdrop) ui.style.background = "#0f0f17";
+
+  // Swaps screens with a 220ms slide/scale/fade and staggers the entrance of cards and buttons.
+  const screen = html => {
+    ui.querySelectorAll(":scope > .a-screen").forEach(old => { old.classList.add("out"); setTimeout(() => old.remove(), 220); });
+    const element = document.createElement("div"); element.className = "a-screen in"; element.innerHTML = html;
+    ui.appendChild(element);
+    const stagger = parent => [...parent.children].forEach((child, i) => { child.style.animationDelay = Math.min(i, 8) * 45 + "ms"; });
+    stagger(element); element.querySelectorAll(".a-cards, .a-stagger").forEach(stagger);
+    return element;
+  };
   const net = { peer: null, role: "solo", guests: [], hostConn: null, started: false, inGame: false, onData: null, onClose: null };
   let lobbyBots = true, selectTimer = 0;
 
@@ -422,8 +694,39 @@ const start = items => {
   }
 
   function menu() {
-    const s = screen(`<h1>AETHER CORE</h1><button id=play>PLAY</button><button id=inv>INVENTORY</button><button id=set>SETTINGS</button>`);
+    const last = profile.last, record = last && profile.records[last];
+    const championCard = last && record
+      ? `<div class=a-label>LAST PLAYED</div><div class=a-portrait>${PORTRAITS[last]}</div><h2>${CHAMPIONS[last].name}</h2><span class=a-tag>${CHAMPIONS[last].role}</span>
+        <div class=a-rec>BEST K/D/A <b>${record.k} / ${record.d} / ${record.a}</b><br>BEST CS <b>${record.cs}</b></div>`
+      : `<div class=a-label>LAST PLAYED</div><div class=a-portrait style="opacity:.45">${PORTRAITS[CHAMPION_IDS[0]]}</div><h2>No matches yet</h2><span class=a-tag>Pick a champion</span>
+        <div class=a-rec>Finish a match to set your<br>champion and best <b>K/D/A</b> + <b>CS</b></div>`;
+    const need = xpForLevel(profile.level), losses = profile.matches - profile.wins;
+    const s = screen(`
+      <div class="a-left a-stagger"><h1>AETHER CORE</h1><button id=play>PLAY</button><button id=inv>INVENTORY</button><button id=set>SETTINGS</button></div>
+      <div class="a-panel a-profile a-stagger">
+        <input type=text id=pname maxlength=14 spellcheck=false>
+        <div class=a-lvl><span>LEVEL <b id=plv>${profile.level}</b></span><span>${profile.wins}W / ${losses}L</span></div>
+        <div class=a-xp><i style="width:${Math.min(100, profile.xp / need * 100)}%"></i></div><div class=a-xpt>${profile.xp} / ${need} XP</div>
+      </div>
+      <div class="a-panel a-champ a-stagger">${championCard}</div>
+      <div class="a-panel a-quick a-stagger">
+        <div class=a-label>STATUS</div>
+        <div class=a-qline>Matches played <b>${profile.matches}</b></div>
+        <div class=a-qline>Multiplayer <b>${window.Peer ? "Online" : "Offline"}</b></div>
+        <div class=a-qline>Shop items <b>${ITEM_IDS.length}</b></div>
+        <button id=quick>QUICK PRACTICE</button>
+      </div>`);
+    s.classList.add("a-menuscreen");
     s.querySelector("#play").onclick = lobby; s.querySelector("#inv").onclick = inventory; s.querySelector("#set").onclick = settings;
+    const nameInput = s.querySelector("#pname");
+    nameInput.value = profile.name;
+    nameInput.onchange = () => {
+      profile.name = cleanText(nameInput.value, 14).trim() || "PLAYER"; nameInput.value = profile.name; saveProfile();
+    };
+    s.querySelector("#quick").onclick = () => {
+      resetNetwork(); lobbyBots = true; net.started = true;
+      championSelect({ roster: buildRoster(1, true), you: 0 });
+    };
   }
 
   function inventory() {
@@ -473,7 +776,7 @@ const start = items => {
   }
 
   function championSelect({ roster, you }) {
-    let choice = CHAMPION_IDS[0], lockedIn = false, launched = false;
+    let choice = CHAMPION_IDS.includes(profile.last) ? profile.last : CHAMPION_IDS[0], lockedIn = false, launched = false;
     const isClient = net.role === "client", deadline = Date.now() + SELECT_SECONDS * 1000, picks = new Map();
     const cards = CHAMPION_IDS.map(id => {
       const champion = CHAMPIONS[id];
@@ -602,6 +905,7 @@ const start = items => {
 
   function runGame({ roster, you }) {
     clearInterval(selectTimer); net.inGame = true;
+    stopBackdrop(); ui.style.background = "";
     const isClient = net.role === "client", isHost = net.role === "host";
     const W = 180, CORE_X = 165, GUARD_X = 142, FOUNTAIN_X = 162, FOUNTAIN_RADIUS = 12, MINION_START = 150;
     const laneZ = x => 18 + 54 * (1 - (x / 180) ** 2);
@@ -1512,6 +1816,7 @@ const start = items => {
       const dealt = Math.min(amount, hpOf(target));
       if (target.st) target.st.hit(amount); else target.hp -= amount;
       if (target.kind === "hero") target.recall = 0;
+      if (target.kind === "hero" && source && source.kind === "hero" && source.team !== target.team) target.damagers[source.id] = time;
       if (target.kind === "camp" && source && source.kind === "hero") target.aggro = source;
       if (source && source.b && source.b.ult > 0) {
         if (source.champion === "vexar") source.st.heal(amount * .5);
@@ -1576,6 +1881,16 @@ const start = items => {
             emit("ring", source.x, source.z, 8, 0xf59e0b, .8);
           } else { source.b.ad = 30; source.st.heal(source.st.maxHp * .15); emit("ring", source.x, source.z, 4, 0xa3e635, .6); }
         }
+      }
+      // Assists: teammates of the killer who damaged the victim hero recently.
+      if (target.kind === "hero") {
+        if (source && source.kind === "hero") {
+          for (const id in target.damagers) {
+            const helper = unitById.get(Number(id));
+            if (helper && helper !== source && helper.kind === "hero" && helper.team === source.team && time - target.damagers[id] <= ASSIST_WINDOW) helper.assists++;
+          }
+        }
+        target.damagers = {};
       }
       if (dragonKill) {
         const slayer = source && source.kind === "hero" ? source : null;
@@ -1753,7 +2068,7 @@ const start = items => {
       const side = sideOf(entry.team), offsetZ = [0, 4, -4][entry.seat % 3];
       const champion = CHAMPION_IDS.includes(entry.champion) ? entry.champion : "vexar", kit = CHAMPIONS[champion];
       const hero = spawn("hero", entry.team, side * FOUNTAIN_X, offsetZ, {
-        r: 1, champion, range: kit.range, st: new Stats(champion), isBot: !entry.human, lane: entry.lane, kills: 0, deaths: 0, cs: 0, respawn: 0,
+        r: 1, champion, range: kit.range, st: new Stats(champion), isBot: !entry.human, lane: entry.lane, kills: 0, deaths: 0, assists: 0, cs: 0, respawn: 0, damagers: {},
         melee: kit.melee, recall: 0, rate: 1, dmg: 0, target: null, targetId: 0, moveTo: null, retreat: false, input: { x: 0, z: 0 },
         dash: null, chargeCooldown: 0, echoCooldown: 0, wantedItem: null, surgeCd: 0, phaseCount: 0, streak: { count: 0, last: -999 }
       });
@@ -2286,7 +2601,7 @@ const start = items => {
       else floatText(player.x, player.z, "Shop only at the fountain", "#fbbf24", 4, true);
     };
 
-    // Hold-Tab scoreboard: Blue and Red teams with portraits, level, K / D, CS and all six item slots.
+    // Hold-Tab scoreboard: Blue and Red teams with portraits, level, K / D / A, CS and all six item slots.
     const showScoreboard = () => { scoreVisible = true; scoreSignature = ""; scoreEl.style.display = "block"; };
     const hideScoreboard = () => { scoreVisible = false; scoreEl.style.display = "none"; };
     const itemTitle = id => {
@@ -2298,13 +2613,13 @@ const start = items => {
       const slots = Array.from({ length: MAX_ITEMS }, (_, i) => owned[i] && ITEMS[owned[i]]
         ? `<img src="${itemIconUri(owned[i])}" title="${itemTitle(owned[i])}" alt="" draggable="false">`
         : `<span class=a-empty></span>`).join("");
-      return `<div class="a-row${hero === player ? " me" : ""}${hero.dead ? " dead" : ""}"><div class=a-sport>${PORTRAITS[hero.champion]}</div><div><b>${CHAMPIONS[hero.champion].name}</b>${hero === player ? " (you)" : ""}</div><div>Lv ${stats.level}</div><div>${hero.kills} / ${hero.deaths}</div><div>${hero.cs} CS</div><div class=a-sitems>${slots}</div></div>`;
+      return `<div class="a-row${hero === player ? " me" : ""}${hero.dead ? " dead" : ""}"><div class=a-sport>${PORTRAITS[hero.champion]}</div><div><b>${CHAMPIONS[hero.champion].name}</b>${hero === player ? " (you)" : ""}</div><div>Lv ${stats.level}</div><div>${hero.kills} / ${hero.deaths} / ${hero.assists}</div><div>${hero.cs} CS</div><div class=a-sitems>${slots}</div></div>`;
     };
     function updateScoreboard() {
-      const signature = heroes.map(hero => `${hero.champion},${hero.st.level},${hero.kills},${hero.deaths},${hero.cs},${hero.dead ? 1 : 0},${hero.st.items.join("+")}`).join("|");
+      const signature = heroes.map(hero => `${hero.champion},${hero.st.level},${hero.kills},${hero.deaths},${hero.assists},${hero.cs},${hero.dead ? 1 : 0},${hero.st.items.join("+")}`).join("|");
       if (signature === scoreSignature) return;
       scoreSignature = signature;
-      const header = `<div class="a-row head"><span></span><span>HERO</span><span>LV</span><span>K / D</span><span>CS</span><span>ITEMS</span></div>`;
+      const header = `<div class="a-row head"><span></span><span>HERO</span><span>LV</span><span>K / D / A</span><span>CS</span><span>ITEMS</span></div>`;
       const column = (team, title, cls) => `<div class="a-team ${cls}"><h3>${title}</h3>${header}${heroes.filter(hero => hero.team === team).map(scoreRow).join("")}</div>`;
       scoreEl.innerHTML = `<div class=a-tabcols>${column(0, "BLUE TEAM", "blue")}${column(1, "RED TEAM", "red")}</div>`;
     }
@@ -2474,7 +2789,7 @@ const start = items => {
       $h("#hpb").style.width = clamp(hpNow / stats.maxHp * 100, 0, 100) + "%"; $h("#hpt").textContent = `${Math.ceil(hpNow)} / ${Math.round(stats.maxHp)}`;
       $h("#mpb").style.width = clamp(manaNow / stats.maxMana * 100, 0, 100) + "%"; $h("#mpt").textContent = `${Math.ceil(manaNow)} / ${Math.round(stats.maxMana)}`;
       $h("#xpb").style.width = (stats.level >= 20 ? 100 : stats.xp / stats.need * 100) + "%";
-      $h("#kda").textContent = `K ${player.kills}  D ${player.deaths}  CS ${player.cs}`;
+      $h("#kda").textContent = `K ${player.kills}  D ${player.deaths}  A ${player.assists}  CS ${player.cs}`;
       $h("#gold").textContent = `Gold ${Math.floor(stats.gold)}`;
       const minutes = String(Math.floor(time / 60)).padStart(2, "0"), seconds = String(Math.floor(time % 60)).padStart(2, "0");
       const dragonAlive = units.some(unit => unit.variant === "dragon" && !unit.dead), eta = Math.ceil(dragonIn);
@@ -2529,16 +2844,19 @@ const start = items => {
       if (scoreVisible) updateScoreboard();
     }
 
-    function showOverlay(title) {
-      const overlay = document.createElement("div"); overlay.className = "a-screen"; overlay.style.zIndex = 20;
-      overlay.innerHTML = `<h1>${title}</h1><button>Return to menu</button>`;
+    function showOverlay(title, detail = "") {
+      const overlay = document.createElement("div"); overlay.className = "a-screen in"; overlay.style.zIndex = 20; overlay.style.background = "#0f0f17ee";
+      overlay.innerHTML = `<h1>${title}</h1>${detail ? `<div style="color:#22d3ee;letter-spacing:2px">${detail}</div>` : ""}<button>Return to menu</button>`;
       overlay.querySelector("button").onclick = () => location.reload(); ui.appendChild(overlay);
     }
 
     function finish(winner) {
       if (over) return;
       over = true; winnerTeam = winner;
-      setTimeout(() => showOverlay(winner === player.team ? "VICTORY" : "DEFEAT"), 1500);
+      const won = winner === player.team;
+      const result = recordMatch({ champion: player.champion, k: player.kills, d: player.deaths, a: player.assists, cs: player.cs, win: won });
+      const detail = `+${result.xp} XP${result.levels ? ` · LEVEL UP! LV ${profile.level}` : ""} · K/D/A ${player.kills}/${player.deaths}/${player.assists} · CS ${player.cs}`;
+      setTimeout(() => showOverlay(won ? "VICTORY" : "DEFEAT", detail), 1500);
     }
 
     function step(dt) {
@@ -2680,7 +2998,7 @@ const start = items => {
       const stats = hero.st.snapshot();
       if (!withItems) delete stats.items;
       return {
-        x: roundTo(hero.x), z: roundTo(hero.z), facing: roundTo(hero.facing, 2), dead: !!hero.dead, kills: hero.kills, deaths: hero.deaths, cs: hero.cs,
+        x: roundTo(hero.x), z: roundTo(hero.z), facing: roundTo(hero.facing, 2), dead: !!hero.dead, kills: hero.kills, deaths: hero.deaths, assists: hero.assists, cs: hero.cs,
         recall: roundTo(hero.recall, 2), respawn: roundTo(hero.respawn, 1), stun: roundTo(hero.stun, 2), slow: roundTo(hero.slow, 2),
         knifeSlow: roundTo(hero.knifeSlow, 2), markTime: roundTo(hero.markTime, 2), stealth: !!hero.stealth, targetId: hero.targetId || 0,
         dashing: !!hero.dash, buffs: { ...hero.b }, stats
@@ -2747,7 +3065,7 @@ const start = items => {
         hero.netX = info.x; hero.netZ = info.z; hero.facing = info.facing;
         if (firstSnapshot) { hero.x = info.x; hero.z = info.z; }
         Object.assign(hero, {
-          dead: info.dead, kills: info.kills, deaths: info.deaths, cs: info.cs, recall: info.recall, respawn: info.respawn, stun: info.stun,
+          dead: info.dead, kills: info.kills, deaths: info.deaths, assists: info.assists || 0, cs: info.cs, recall: info.recall, respawn: info.respawn, stun: info.stun,
           slow: info.slow, knifeSlow: info.knifeSlow, markTime: info.markTime, stealth: info.stealth, targetId: info.targetId, dashing: info.dashing,
           fogHidden: hidden.has(hero.id)
         });
