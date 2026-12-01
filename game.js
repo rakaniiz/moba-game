@@ -57,8 +57,23 @@ const PROFILE_KEY = "aether_profile_v1";
 
 // Multiplayer networking constants.
 const HEARTBEAT_MS = 2000, CONNECT_TIMEOUT_MS = 8000, MAX_CONNECT_ATTEMPTS = 3, BUFFER_LIMIT = 65536;
-const ICE_SERVERS = Object.freeze([{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }, { urls: "stun:stun.cloudflare.com:3478" }]);
-const peerOptions = () => ({ config: { iceServers: ICE_SERVERS.map(server => ({ ...server })) } });
+const LIVENESS_MS = 12000, INPUT_KEEPALIVE_MS = 100, INPUT_STALE_MS = 700, ITEMS_RESEND_SNAPSHOTS = 40, SIGNAL_RETRIES = 3;
+const PACKET_LIMIT = 15000, PART_SIZE = 5000, MAX_PARTS = 64, PENDING_EVENT_LIMIT = 150, STALL_MS = 3000;
+const KEY_EVENTS = Object.freeze(["announce", "recalled", "tamper"]);
+const SIGNAL_ERRORS = Object.freeze(["network", "server-error", "socket-error", "socket-closed"]);
+const ICE_SERVERS = Object.freeze([
+  { urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" },
+  { urls: "stun:stun2.l.google.com:19302" }, { urls: "stun:stun.cloudflare.com:3478" }
+]);
+// Optional TURN relays can be supplied before this script loads: window.AETHER_ICE_SERVERS = [{ urls: "turn:host:3478", username, credential }].
+const customIceServers = () => {
+  const extra = window.AETHER_ICE_SERVERS;
+  if (!Array.isArray(extra)) return [];
+  return extra
+    .filter(server => server && typeof server === "object" && (typeof server.urls === "string" || (Array.isArray(server.urls) && server.urls.length)))
+    .map(server => ({ ...server }));
+};
+const peerOptions = () => ({ config: { iceServers: [...ICE_SERVERS.map(server => ({ ...server })), ...customIceServers()], iceCandidatePoolSize: 2 } });
 const LANES = Object.freeze([-1, 0, 1]);
 const PEER_ERRORS = Object.freeze({
   "browser-incompatible": "This browser does not support WebRTC",
@@ -411,11 +426,24 @@ const describePeerError = err => {
   const type = err && err.type ? String(err.type) : "";
   return `${PEER_ERRORS[type] || "Connection error"}${type ? ` (${type})` : ""}`;
 };
+// Reliable lane: control messages (hello, lobbyState, select, pick, start, command, ping/pong) always go through.
+const textEncoder = new TextEncoder();
+// PeerJS rejects JSON packets of about 16 KB or more, so larger messages travel as ordered parts.
 const safeSend = (conn, data) => {
-  try { if (conn && conn.open) { conn.send(data); return true; } } catch (error) { /* connection closing */ }
-  return false;
+  try {
+    if (!conn || !conn.open) return false;
+    const text = JSON.stringify(data);
+    if (textEncoder.encode(text).length <= PACKET_LIMIT) conn.send(data);
+    else {
+      const count = Math.ceil(text.length / PART_SIZE);
+      for (let index = 0; index < count; index++) conn.send({ type: "part", index, count, text: text.slice(index * PART_SIZE, (index + 1) * PART_SIZE) });
+    }
+    return true;
+  } catch (error) { return false; /* connection closing */ }
 };
-const canSend = conn => (!conn.dataChannel || conn.dataChannel.bufferedAmount < BUFFER_LIMIT);
+// Fast lane gate: high-frequency traffic (snapshots, input keepalives) is dropped while the DataChannel buffer is backed up.
+const canSend = conn => !!conn && conn.open !== false && (!conn.dataChannel || conn.dataChannel.bufferedAmount < BUFFER_LIMIT);
+const smoothPing = (previous, sample) => (Number.isFinite(previous) && previous >= 0 ? Math.round(previous * .5 + sample * .5) : sample);
 const copyText = async text => {
   try { await navigator.clipboard.writeText(text); return true; } catch (error) { /* fall back below */ }
   try {
@@ -695,10 +723,10 @@ class Stats {
 }
 Object.freeze(Stats.prototype);
 
-// Read-only mirror used by guests; the real Stats only live on the host.
+// Read-only mirror used by guests; the real Stats only live on the host. Snapshots may carry only the changed or relevant fields, so updates merge.
 function createStatsView(initial) {
   let data = initial;
-  const view = { update: next => { data = next; }, rank: i => data.ranks[i], cd: i => data.cooldowns[i] };
+  const view = { update: next => { data = { ...data, ...next }; }, rank: i => data.ranks[i], cd: i => data.cooldowns[i] };
   ["hp", "maxHp", "mana", "maxMana", "gold", "xp", "need", "level", "ms", "ap", "sp", "up", "items"].forEach(key => {
     Object.defineProperty(view, key, { get: () => data[key] });
   });
@@ -846,11 +874,12 @@ const start = items => {
 
   // Network state. net.onData is the persistent router for every PeerJS connection; net.screen holds the
   // handlers of the active screen (champion select or match) so packets are never lost between screens.
+  // net.cleanups collects timers and watchers that resetNetwork() must cancel so rejoining never leaves stale callbacks behind.
   function freshNet() {
     return {
       peer: null, role: "solo", guests: [], hostConn: null, started: false, inGame: false, code: "", rejected: false,
-      heartbeat: 0, ping: 0, hostMeta: makeMeta(profile.name), myChoice: defaultChampion(), lobbyState: null, lobbyView: null,
-      pending: null, notify: null, screen: null, onData: route
+      heartbeat: 0, ping: -1, hostMeta: makeMeta(profile.name), myChoice: defaultChampion(), lobbyState: null, lobbyView: null,
+      pending: null, notify: null, screen: null, cleanups: [], onData: route
     };
   }
   const net = freshNet();
@@ -859,29 +888,86 @@ const start = items => {
 
   function resetNetwork() {
     clearInterval(selectTimer); clearInterval(net.heartbeat);
-    const peer = net.peer;
+    const { peer, cleanups } = net;
+    (cleanups || []).forEach(cleanup => { try { cleanup(); } catch (error) { /* already cleared */ } });
     Object.assign(net, freshNet());
-    if (peer) { try { peer.destroy(); } catch (error) { /* already destroyed */ } }
+    if (peer) {
+      try { peer.destroy(); } catch (error) { /* already destroyed */ }
+      try { peer.removeAllListeners(); } catch (error) { /* listeners already removed */ }
+    }
   }
 
-  // 2s ping/pong keepalive; the pong round trip is the live latency in ms.
+  // Keeps the PeerJS signaling socket alive: on "disconnected" it calls reconnect() with exponential backoff.
+  // Existing WebRTC data channels keep working while signaling reconnects.
+  function watchSignaling(peer) {
+    let tries = 0, timer = 0;
+    net.cleanups.push(() => clearTimeout(timer));
+    peer.on("open", () => { tries = 0; clearTimeout(timer); });
+    peer.on("disconnected", () => {
+      if (net.peer !== peer || peer.destroyed) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (net.peer !== peer || peer.destroyed || !peer.disconnected) return;
+        try { peer.reconnect(); } catch (error) { /* reconnect unavailable */ }
+      }, Math.min(10000, 500 * 2 ** tries));
+      tries = Math.min(6, tries + 1);
+    });
+  }
+
+  // 2s ping/pong keepalive; the pong round trip is the live latency in ms. The beat never waits for a pong,
+  // and a peer that stays silent for LIVENESS_MS is treated as disconnected.
   function startHeartbeat() {
     clearInterval(net.heartbeat);
+    let lastBeat = Date.now();
     net.heartbeat = setInterval(() => {
-      const ping = { type: "ping", t: Date.now() };
-      if (net.hostConn) safeSend(net.hostConn, ping);
-      else net.guests.forEach(conn => safeSend(conn, ping));
+      const now = Date.now();
+      // If this tab itself was frozen, queued packets have not been read yet, so skip the timeout check once.
+      const resumed = now - lastBeat > HEARTBEAT_MS * 2;
+      lastBeat = now;
+      const silent = conn => !resumed && conn.lastSeen && now - conn.lastSeen > LIVENESS_MS;
+      if (net.hostConn) {
+        const conn = net.hostConn;
+        if (silent(conn)) { hostGone(conn); return; }
+        safeSend(conn, { type: "ping", t: now });
+      } else {
+        net.guests.slice().forEach(conn => {
+          if (!conn.open || conn.gone) return;
+          if (silent(conn)) { guestGone(conn); return; }
+          safeSend(conn, { type: "ping", t: now });
+        });
+      }
     }, HEARTBEAT_MS);
+  }
+
+  function collectPart(data, conn) {
+    const { index, count, text } = data;
+    if (!Number.isInteger(index) || !Number.isInteger(count) || count > MAX_PARTS || typeof text !== "string") return;
+    if (index === 0) conn.parts = [];
+    if (!conn.parts || conn.parts.length !== index) { conn.parts = null; return; }
+    conn.parts.push(text);
+    if (conn.parts.length < count) return;
+    const joined = conn.parts.join("");
+    conn.parts = null;
+    let message;
+    try { message = JSON.parse(joined); } catch (error) { return; }
+    route(message, conn);
   }
 
   function route(data, conn) {
     if (!data || typeof data !== "object" || typeof data.type !== "string") return;
+    conn.lastSeen = Date.now();
+    if (data.type === "part") { if (conn === net.hostConn) collectPart(data, conn); return; }
     if (data.type === "ping") { safeSend(conn, { type: "pong", t: data.t }); return; }
     if (data.type === "pong") {
-      const ms = Math.max(0, Math.round(Date.now() - Number(data.t)));
-      if (!Number.isFinite(ms)) return;
-      if (conn === net.hostConn) { net.ping = ms; if (net.lobbyView) net.lobbyView.render(); }
-      else if (conn.player) { conn.player.ping = ms; if (!net.started) pushLobby(); }
+      const ms = Math.round(Date.now() - Number(data.t));
+      if (!Number.isFinite(ms) || ms > 20000) return;
+      const sample = Math.max(0, ms);
+      if (conn === net.hostConn) { net.ping = smoothPing(net.ping, sample); if (net.lobbyView) net.lobbyView.render(); }
+      else if (conn.player) {
+        const before = conn.player.ping;
+        conn.player.ping = smoothPing(before, sample);
+        if (!net.started && (before < 0 || Math.abs(conn.player.ping - before) >= 4)) pushLobby();
+      }
       return;
     }
     if (conn === net.hostConn) routeFromHost(data, conn); else routeFromGuest(data, conn);
@@ -917,7 +1003,7 @@ const start = items => {
     } else if (data.type === "reject") {
       net.rejected = true; say(cleanText(data.reason || "Lobby unavailable.", 80));
     } else if (net.screen && net.screen.data) net.screen.data(data, conn);
-    else if (data.type === "snapshot") net.pending = data;
+    else if (data.type === "snapshot" && data.full) net.pending = data;
   }
 
   // Lobby members as seen by everyone: seat 0 is the host, seat n is net.guests[n - 1].
@@ -941,6 +1027,24 @@ const start = items => {
     return free === undefined ? LANES[used.length % LANES.length] : free;
   };
 
+  // A guest left, timed out or lost its data channel. Idempotent, so the close event and the liveness check can both call it.
+  function guestGone(conn) {
+    if (conn.gone || !net.guests.includes(conn)) return;
+    conn.gone = true;
+    if (net.started) { if (net.screen && net.screen.close) net.screen.close(conn); }
+    else { net.guests = net.guests.filter(other => other !== conn); pushLobby(); }
+    try { conn.close(); } catch (error) { /* already closed */ }
+  }
+
+  // The host closed or went silent. Idempotent for the same reason.
+  function hostGone(conn) {
+    if (conn !== net.hostConn || net.rejected || conn.gone) return;
+    conn.gone = true;
+    try { conn.close(); } catch (error) { /* already closed */ }
+    if (net.started) { if (net.screen && net.screen.close) net.screen.close(conn); }
+    else hostLost();
+  }
+
   function hostAccept(conn) {
     conn.on("open", () => {
       if (net.started || net.guests.length >= MAX_GUESTS) {
@@ -952,14 +1056,12 @@ const start = items => {
       lobbyMembers().forEach(member => { counts[member.team]++; });
       const team = counts[1] < counts[0] ? 1 : 0;
       conn.player = makeMeta("GUEST"); conn.player.team = team; conn.player.lane = freeLane(team);
+      conn.lastSeen = Date.now();
       net.guests.push(conn); pushLobby();
+      safeSend(conn, { type: "ping", t: Date.now() });
     });
     conn.on("data", data => net.onData(data, conn));
-    conn.on("close", () => {
-      if (!net.guests.includes(conn)) return;
-      if (net.started) { if (net.screen && net.screen.close) net.screen.close(conn); }
-      else { net.guests = net.guests.filter(other => other !== conn); pushLobby(); }
-    });
+    conn.on("close", () => guestGone(conn));
     conn.on("error", err => say(describePeerError(err)));
   }
 
@@ -968,67 +1070,81 @@ const start = items => {
     net.notify = text => { info.textContent = text; };
     say("Opening room...");
     const peer = net.peer = new Peer("aether-" + net.code, peerOptions());
+    watchSignaling(peer);
     peer.on("open", () => {
       if (net.peer !== peer) return;
       startHeartbeat();
       if (!net.lobbyView && !net.started) lobbyRoom();
     });
     peer.on("connection", conn => { if (net.peer === peer) hostAccept(conn); });
-    peer.on("disconnected", () => {
-      if (net.peer !== peer || peer.destroyed) return;
-      try { peer.reconnect(); } catch (error) { /* reconnect unavailable */ }
-    });
     peer.on("error", err => {
       if (net.peer !== peer) return;
-      if (err && err.type === "unavailable-id" && tries < 3) { createRoom(info, tries + 1); return; }
+      const type = err && err.type;
+      if (type === "unavailable-id" && tries < 3) { createRoom(info, tries + 1); return; }
+      if (!peer.open && SIGNAL_ERRORS.includes(type) && tries < SIGNAL_RETRIES) {
+        say(`${describePeerError(err)}. Retrying...`);
+        const retry = setTimeout(() => { if (net.peer === peer) createRoom(info, tries + 1); }, 1000 * (tries + 1));
+        net.cleanups.push(() => clearTimeout(retry));
+        return;
+      }
       say(describePeerError(err));
     });
   }
 
-  // Guests only connect once their own peer is open, with an 8s timeout and up to 3 attempts.
-  function joinRoom(code, info) {
+  // Guests only connect once their own peer is open, with a growing timeout, backoff between up to 3 attempts,
+  // and a fresh matchmaking connection if the signaling server itself cannot be reached.
+  function joinRoom(code, info, signalTries = 0) {
     resetNetwork(); net.role = "client"; net.code = code;
     net.notify = text => { info.textContent = text; };
-    say("Connecting...");
+    say(signalTries ? `Connecting... matchmaking retry ${signalTries}/${SIGNAL_RETRIES}` : "Connecting...");
     const peer = net.peer = new Peer(peerOptions());
+    watchSignaling(peer);
     let attempt = 0, timer = 0, opened = false;
+    const openTimer = setTimeout(() => {
+      if (net.peer === peer && !peer.open && !attempt) say("Matchmaking server is slow to respond...");
+    }, CONNECT_TIMEOUT_MS);
+    net.cleanups.push(() => { clearTimeout(timer); clearTimeout(openTimer); });
     const fail = (conn, reason) => {
       if (opened || net.rejected || !conn || conn !== net.hostConn || net.peer !== peer) return;
       clearTimeout(timer); net.hostConn = null;
       try { conn.close(); } catch (error) { /* already closed */ }
-      if (attempt < MAX_CONNECT_ATTEMPTS) { say(`${reason}. Retrying...`); timer = setTimeout(tryConnect, 800); }
+      if (attempt < MAX_CONNECT_ATTEMPTS) { say(`${reason}. Retrying...`); timer = setTimeout(tryConnect, 400 + 600 * attempt); }
       else say(`${reason}. Could not join after ${MAX_CONNECT_ATTEMPTS} attempts.`);
     };
     function tryConnect() {
-      if (net.peer !== peer || peer.destroyed) return;
+      if (net.peer !== peer || peer.destroyed || net.hostConn) return;
+      // PeerJS cannot open a connection while signaling is down, so wait for reconnect() first.
+      if (peer.disconnected) { clearTimeout(timer); timer = setTimeout(tryConnect, 800); return; }
       attempt++;
       say(attempt > 1 ? `Connecting... attempt ${attempt}/${MAX_CONNECT_ATTEMPTS}` : "Connecting...");
       const conn = peer.connect("aether-" + code, { reliable: true, serialization: "json" });
       net.hostConn = conn;
-      timer = setTimeout(() => fail(conn, "Connection timed out"), CONNECT_TIMEOUT_MS);
+      timer = setTimeout(() => fail(conn, "Connection timed out"), CONNECT_TIMEOUT_MS + (attempt - 1) * 2000);
       conn.on("open", () => {
         if (conn !== net.hostConn) return;
-        clearTimeout(timer); opened = true; startHeartbeat();
+        clearTimeout(timer); opened = true; conn.lastSeen = Date.now(); startHeartbeat();
         safeSend(conn, { type: "hello", name: cleanText(profile.name, 14), champion: net.myChoice });
+        safeSend(conn, { type: "ping", t: Date.now() });
         say("Connected. Waiting for the host...");
       });
       conn.on("data", data => net.onData(data, conn));
       conn.on("close", () => {
         if (conn !== net.hostConn || net.rejected) return;
         if (!opened) { fail(conn, "Lobby closed or full"); return; }
-        if (net.started) { if (net.screen && net.screen.close) net.screen.close(conn); }
-        else hostLost();
+        hostGone(conn);
       });
       conn.on("error", err => { if (opened) say(describePeerError(err)); else fail(conn, describePeerError(err)); });
     }
     peer.on("open", () => { if (net.peer === peer && !attempt) tryConnect(); });
-    peer.on("disconnected", () => {
-      if (net.peer !== peer || peer.destroyed) return;
-      try { peer.reconnect(); } catch (error) { /* reconnect unavailable */ }
-    });
     peer.on("error", err => {
       if (net.peer !== peer) return;
-      const text = describePeerError(err);
+      const type = err && err.type, text = describePeerError(err);
+      if (!peer.open && !attempt && SIGNAL_ERRORS.includes(type) && signalTries < SIGNAL_RETRIES) {
+        say(`${text}. Retrying...`);
+        const retry = setTimeout(() => { if (net.peer === peer) joinRoom(code, info, signalTries + 1); }, 1000 * (signalTries + 1));
+        net.cleanups.push(() => clearTimeout(retry));
+        return;
+      }
       if (!opened && net.hostConn) fail(net.hostConn, text); else say(text);
     });
   }
@@ -1245,6 +1361,8 @@ const start = items => {
         lane: LANES.includes(member.lane) ? member.lane : 0, champion: member.champion, ping: Number.isFinite(member.ping) ? member.ping : -1
       }));
       const me = Number(data.you) || 0, current = isHostView ? net.hostMeta.champion : net.myChoice;
+      const mine = !isHostView && net.ping >= 0 && members.find(member => member.seat === me);
+      if (mine) mine.ping = net.ping;
       pickElements.forEach(card => card.classList.toggle("on", card.dataset.id === current));
       const column = team => {
         const rows = members.filter(member => member.team === team).map(member => rowMarkup(member, me)).join("") || `<div class=a-lempty>No players</div>`;
@@ -1303,6 +1421,7 @@ const start = items => {
     const colorOf = team => (team === 0 ? 0x22d3ee : team === 1 ? 0xef4444 : 0xa3e635);
     const hex = color => "#" + color.toString(16).padStart(6, "0");
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const roundTo = (value, places = 1) => { const scale = 10 ** places; return Math.round(value * scale) / scale; };
     const sideOf = team => (team === 0 ? -1 : 1);
     const teamName = team => (team === 0 ? "BLUE" : "RED");
     const angleGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -1634,7 +1753,7 @@ const start = items => {
     const onPad = hero => Math.hypot(hero.x - pads[hero.team].x, hero.z - pads[hero.team].z) < FOUNTAIN_RADIUS;
 
     let units = [], projectiles = [], zones = [], over = false, winnerTeam = null, time = 0, waveTimer = FIRST_WAVE, wave = 0, locked = false;
-    let nextId = 1, shake = 0, player = null, eventQueue = [], bannerTimer = 0, snapshotCount = 0, dragonIn = DRAGON_SPAWN;
+    let nextId = 1, shake = 0, player = null, eventQueue = [], bannerTimer = 0, dragonIn = DRAGON_SPAWN;
     let bannerQueue = [], bannerBusy = false, bannerShownAt = 0;
     const unitById = new Map(), camps = [], heroes = [], cores = [], visible = [new Set(), new Set()];
     const fx = [], floats = [], particles = [], ghosts = [];
@@ -1746,9 +1865,10 @@ const start = items => {
         if (stacks === FLIGHT_STACKS) floatText(x, z, "FLIGHT!", "#67e8f9", 6, true);
       }
     };
+    // Events sent to guests keep two decimals at most to stay compact.
     const emit = (name, ...args) => {
       if (!document.hidden) effects[name](...args);
-      if (isHost) eventQueue.push([name, ...args]);
+      if (isHost) eventQueue.push([name, ...args.map(value => (typeof value === "number" ? roundTo(value, 2) : value))]);
     };
 
     function createModel(kind, team, ranged, champion, variant) {
@@ -2484,7 +2604,7 @@ const start = items => {
       const champion = CHAMPION_IDS.includes(entry.champion) ? entry.champion : "vexar", kit = CHAMPIONS[champion];
       const hero = spawn("hero", entry.team, side * FOUNTAIN_X, offsetZ, {
         r: 1, champion, range: kit.range, st: new Stats(champion), isBot: !entry.human, lane: entry.lane, kills: 0, deaths: 0, assists: 0, cs: 0, respawn: 0, damagers: {},
-        melee: kit.melee, recall: 0, rate: 1, dmg: 0, target: null, targetId: 0, moveTo: null, retreat: false, input: { x: 0, z: 0 },
+        melee: kit.melee, recall: 0, rate: 1, dmg: 0, target: null, targetId: 0, moveTo: null, retreat: false, input: { x: 0, z: 0 }, inputAt: 0,
         dash: null, chargeCooldown: 0, echoCooldown: 0, wantedItem: null, surgeCd: 0, phaseCount: 0, streak: { count: 0, last: -999 },
         rend: null, volleyCount: 0, stingCd: 0, chasing: false, flight: 0
       });
@@ -2922,7 +3042,7 @@ const start = items => {
     }
     const issue = command => {
       if (!isClient) handleCommand(player, command);
-      else if (net.hostConn && net.hostConn.open) net.hostConn.send({ type: "command", ...command });
+      else safeSend(net.hostConn, { type: "command", ...command });
     };
 
     const keys = {}, mouse = { x: innerWidth / 2, y: innerHeight / 2 };
@@ -3255,11 +3375,18 @@ const start = items => {
       miniCtx.strokeStyle = "#fff"; miniCtx.lineWidth = 1; miniCtx.strokeRect(mapX(player.x) - 4, mapZ(player.z) - 4, 8, 8);
     }
 
-    // Live latency shown next to the match clock: guests see their own ping, the host sees the worst guest ping.
+    // Live latency next to the match clock: guests see their own ping, the host sees the worst connected guest.
     const pingText = () => {
-      if (isClient) return `   ${net.ping} ms`;
-      if (isHost && net.guests.length) return `   ${Math.max(0, ...net.guests.map(conn => (conn.player ? conn.player.ping : 0)))} ms`;
-      return "";
+      if (isClient) {
+        const lastSeen = net.hostConn && net.hostConn.lastSeen;
+        const stalled = lastSeen && Date.now() - lastSeen > STALL_MS;
+        return `   ${net.ping < 0 ? "..." : net.ping} ms${stalled ? "   CONNECTION UNSTABLE" : ""}`;
+      }
+      if (!isHost) return "";
+      const connected = net.guests.filter(conn => conn.open && !conn.gone && conn.player);
+      if (!connected.length) return "";
+      const worst = Math.max(...connected.map(conn => conn.player.ping));
+      return `   ${worst < 0 ? "..." : worst} ms`;
     };
 
     function updateHud() {
@@ -3487,81 +3614,129 @@ const start = items => {
       }
       units = units.filter(unit => !unit.dead || unit.kind === "hero");
     }
-    const roundTo = (value, places = 1) => { const scale = 10 ** places; return Math.round(value * scale) / scale; };
     const shotKind = shot => shot.kind || (shot.orb ? "orb" : shot.bolt ? "bolt" : shot.knife ? "knife" : shot.lance ? "lance" : "homing");
     const SHOT_SHAPE = { homing: 0, orb: 0, knife: 1, bolt: 2, lance: 3 };
     const SHOT_HEIGHT = { homing: 1.9, orb: 1.7, knife: 1.7, bolt: 1.8, lance: 1.8 };
     const clientShots = new Map();
     let animTime = 0, firstSnapshot = true;
 
-    const packUnit = unit => ({
-      id: unit.id, kind: unit.kind, team: unit.team, x: roundTo(unit.x), z: roundTo(unit.z), facing: roundTo(unit.facing, 2),
-      hp: Math.round(unit.hp), maxHp: unit.maxHp, variant: unit.variant, ranged: !!unit.ranged, stealth: !!unit.stealth,
-      stun: roundTo(unit.stun, 2), slow: roundTo(unit.slow, 2), knifeSlow: roundTo(unit.knifeSlow, 2), markTime: roundTo(unit.markTime, 2),
-      aimId: unit.aimId || 0, cd: unit.kind === "tower" ? roundTo(unit.cd, 2) : 0
-    });
-    const packHero = (hero, withItems) => {
-      const stats = hero.st.snapshot();
-      if (!withItems) delete stats.items;
-      return {
-        x: roundTo(hero.x), z: roundTo(hero.z), facing: roundTo(hero.facing, 2), dead: !!hero.dead, kills: hero.kills, deaths: hero.deaths, assists: hero.assists, cs: hero.cs,
-        recall: roundTo(hero.recall, 2), respawn: roundTo(hero.respawn, 1), stun: roundTo(hero.stun, 2), slow: roundTo(hero.slow, 2),
-        knifeSlow: roundTo(hero.knifeSlow, 2), markTime: roundTo(hero.markTime, 2), stealth: !!hero.stealth, targetId: hero.targetId || 0,
-        dashing: !!hero.dash, buffs: { ...hero.b }, stats
-      };
-    };
-    const packShot = shot => {
-      const kind = shotKind(shot), directional = shot.dx !== undefined;
-      return {
-        id: shot.id, kind, x: roundTo(shot.x), z: roundTo(shot.z), dx: shot.dx || 0, dz: shot.dz || 0, speed: directional ? shot.speed : 0,
-        color: shot.color, size: shot.size, angle: shot.angle || 0, srcId: shot.src ? shot.src.id : 0
-      };
-    };
-    const packZone = zone => ({ id: zone.id, kind: zone.kind, x: roundTo(zone.x), z: roundTo(zone.z), r: zone.r, t: roundTo(zone.t, 2) });
+    // Snapshots leave out zero, false and empty values; the receiver restores the defaults.
+    const nonZero = fields => Object.fromEntries(Object.entries(fields).filter(([, value]) => value));
 
+    // Fields that never change after spawning are only sent the first time a guest hears about a unit.
+    const describeUnit = unit => ({ kind: unit.kind, team: unit.team, maxHp: unit.maxHp, ...nonZero({ variant: unit.variant, ranged: !!unit.ranged }) });
+    const packUnit = unit => ({
+      id: unit.id, x: roundTo(unit.x), z: roundTo(unit.z), facing: roundTo(unit.facing, 2), hp: Math.round(unit.hp),
+      ...nonZero({
+        stealth: !!unit.stealth, stun: roundTo(unit.stun, 2), slow: roundTo(unit.slow, 2), knifeSlow: roundTo(unit.knifeSlow, 2),
+        markTime: roundTo(unit.markTime, 2), aimId: unit.aimId, cd: unit.kind === "tower" ? roundTo(Math.max(0, unit.cd), 2) : 0
+      })
+    });
+    // Only the owner of a hero needs gold, experience, ranks and cooldowns.
+    const packHero = (hero, owned, withItems) => {
+      const full = hero.st.snapshot();
+      const stats = {
+        hp: Math.ceil(full.hp), maxHp: roundTo(full.maxHp), mana: Math.floor(full.mana), maxMana: roundTo(full.maxMana), level: full.level
+      };
+      if (owned) Object.assign(stats, {
+        gold: Math.floor(full.gold), xp: roundTo(full.xp), need: full.need, ms: roundTo(full.ms, 2), ap: roundTo(full.ap),
+        sp: full.sp, up: full.up, ranks: full.ranks, cooldowns: full.cooldowns.map(value => roundTo(value, 2))
+      });
+      if (withItems) stats.items = full.items;
+      const buffs = Object.fromEntries(Object.entries(hero.b).map(([key, value]) => [key, roundTo(value, 2)]));
+      if (!buffs.echo) { buffs.echoX = 0; buffs.echoZ = 0; }
+      return {
+        x: roundTo(hero.x), z: roundTo(hero.z), facing: roundTo(hero.facing, 2), buffs: nonZero(buffs), stats,
+        ...nonZero({
+          dead: !!hero.dead, kills: hero.kills, deaths: hero.deaths, assists: hero.assists, cs: hero.cs,
+          recall: roundTo(hero.recall, 2), respawn: roundTo(hero.respawn, 1), stun: roundTo(hero.stun, 2), slow: roundTo(hero.slow, 2),
+          knifeSlow: roundTo(hero.knifeSlow, 2), markTime: roundTo(hero.markTime, 2), stealth: !!hero.stealth,
+          targetId: hero.targetId, dashing: !!hero.dash
+        })
+      };
+    };
+    // A shot is described once; later snapshots only move it.
+    const packShot = (shot, known) => {
+      const position = { id: shot.id, x: roundTo(shot.x), z: roundTo(shot.z) };
+      if (known) return position;
+      return {
+        ...position, kind: shotKind(shot), color: shot.color, size: shot.size,
+        ...nonZero({
+          dx: roundTo(shot.dx || 0, 4), dz: roundTo(shot.dz || 0, 4), speed: shot.dx !== undefined ? shot.speed : 0,
+          angle: roundTo(shot.angle || 0, 3), srcId: shot.src ? shot.src.id : 0
+        })
+      };
+    };
+    const packZone = zone => ({ id: zone.id, x: roundTo(zone.x), z: roundTo(zone.z), r: zone.r, t: roundTo(zone.t, 2), ...nonZero({ kind: zone.kind }) });
+
+    // Drops the oldest cosmetic events first when a slow guest falls behind.
+    const trimEvents = events => {
+      let excess = events.length - PENDING_EVENT_LIMIT;
+      return excess <= 0 ? events : events.filter(([name]) => KEY_EVENTS.includes(name) || excess-- <= 0);
+    };
+    const createSync = () => ({ sent: 0, units: new Map(), shots: new Set(), items: [], events: [], sentOver: false });
+
+    // Changes are tracked per guest and only committed after a successful send, so a skipped snapshot loses nothing.
     function broadcast() {
-      if (!net.guests.some(conn => conn.open)) { eventQueue.length = 0; return; }
-      snapshotCount++;
-      const withItems = snapshotCount % 40 === 1;
+      const frameEvents = eventQueue.splice(0);
+      if (!net.guests.some(conn => conn.open)) return;
+      const living = units.filter(unit => unit.kind !== "hero" && !unit.dead).map(unit => {
+        const state = packUnit(unit);
+        return { unit, state, signature: JSON.stringify(state) };
+      });
+      const livingIds = new Set(living.map(entry => entry.unit.id));
       const base = {
-        type: "snapshot", time: roundTo(time, 2), wave, dragonIn: roundTo(dragonIn, 1), locked, over, winner: winnerTeam,
-        units: units.filter(unit => unit.kind !== "hero" && !unit.dead).map(packUnit),
-        shots: projectiles.map(packShot), zones: zones.map(packZone), events: eventQueue.splice(0).slice(-200)
+        type: "snapshot", time: roundTo(time, 2), wave, dragonIn: roundTo(dragonIn, 1), zones: zones.map(packZone),
+        ...(locked ? { locked } : {}), ...(over ? { over, winner: winnerTeam } : {})
       };
       net.guests.forEach((conn, index) => {
-        // Backpressure guard: skip this snapshot for a guest whose DataChannel buffer is still full.
-        if (!conn.open || !canSend(conn)) return;
-        const seat = index + 1, team = heroes[seat].team;
-        try {
-          conn.send({
-            ...base,
-            heroes: heroes.map((hero, i) => packHero(hero, withItems || i === seat)),
-            hidden: units.filter(unit => !unit.dead && !seenBy(team, unit)).map(unit => unit.id)
-          });
-        } catch (error) { /* connection closing */ }
+        if (!conn.open || conn.gone) return;
+        const sync = conn.sync || (conn.sync = createSync());
+        sync.events = trimEvents(sync.events.concat(frameEvents));
+        // Backpressure guard: skip while the DataChannel is backed up. The match result is always sent.
+        if (!canSend(conn) && !(over && !sync.sentOver)) return;
+        const seat = index + 1, team = heroes[seat].team, resendItems = sync.sent % ITEMS_RESEND_SNAPSHOTS === 0;
+        const itemSignatures = heroes.map(hero => hero.st.items.join("+"));
+        const sentNow = safeSend(conn, {
+          ...base,
+          ...(sync.sent ? {} : { full: true }),
+          units: living.filter(entry => sync.units.get(entry.unit.id) !== entry.signature)
+            .map(entry => (sync.units.has(entry.unit.id) ? entry.state : { ...describeUnit(entry.unit), ...entry.state })),
+          gone: [...sync.units.keys()].filter(id => !livingIds.has(id)),
+          heroes: heroes.map((hero, i) => packHero(hero, i === seat, resendItems || itemSignatures[i] !== sync.items[i])),
+          shots: projectiles.map(shot => packShot(shot, sync.shots.has(shot.id))),
+          hidden: units.filter(unit => !unit.dead && !seenBy(team, unit)).map(unit => unit.id),
+          events: sync.events
+        });
+        if (!sentNow) return;
+        sync.sent++; sync.sentOver = over; sync.events = []; sync.items = itemSignatures;
+        sync.units = new Map(living.map(entry => [entry.unit.id, entry.signature]));
+        sync.shots = new Set(projectiles.map(shot => shot.id));
       });
     }
     function applySnapshot(data) {
       time = data.time; wave = data.wave; dragonIn = data.dragonIn; locked = !!data.locked;
-      const hidden = new Set(data.hidden), alive = new Set();
+      const hidden = new Set(data.hidden);
       for (const info of data.units) {
-        alive.add(info.id);
         let unit = unitById.get(info.id);
         if (!unit) {
-          if (info.kind === "tower" || info.kind === "core") continue;
+          if (!info.kind || info.kind === "tower" || info.kind === "core") continue;
           const props = info.kind === "camp" ? monsterProps(info.variant, info.x, info.z)
-            : { hp: info.maxHp, dmg: 0, range: 0, melee: !info.ranged, ranged: info.ranged, r: .8 };
+            : { hp: info.maxHp, dmg: 0, range: 0, melee: !info.ranged, ranged: !!info.ranged, r: .8 };
           unit = spawn(info.kind, info.team, info.x, info.z, props, info.id);
         }
         unit.netX = info.x; unit.netZ = info.z; unit.facing = info.facing;
-        unit.hp = info.hp; unit.maxHp = info.maxHp; unit.stealth = info.stealth;
-        unit.stun = info.stun; unit.slow = info.slow; unit.knifeSlow = info.knifeSlow; unit.markTime = info.markTime;
-        unit.aimId = info.aimId; unit.fogHidden = hidden.has(info.id);
-        if (info.kind === "tower") unit.cd = info.cd;
+        unit.hp = info.hp; unit.maxHp = info.maxHp || unit.maxHp; unit.stealth = !!info.stealth;
+        unit.stun = info.stun || 0; unit.slow = info.slow || 0; unit.knifeSlow = info.knifeSlow || 0; unit.markTime = info.markTime || 0;
+        unit.aimId = info.aimId || 0;
+        if (unit.kind === "tower") unit.cd = info.cd || 0;
       }
+      // The first snapshot lists every living unit; later ones name the units that disappeared.
+      const listed = new Set(data.units.map(info => info.id)), gone = new Set(data.gone);
       for (const unit of units) {
-        if (unit.kind === "hero" || unit.dead || alive.has(unit.id)) continue;
-        unit.dead = true; removeUnit(unit);
+        if (unit.kind === "hero" || unit.dead) continue;
+        if (data.full ? !listed.has(unit.id) : gone.has(unit.id)) { unit.dead = true; removeUnit(unit); }
+        else unit.fogHidden = hidden.has(unit.id);
       }
       units = units.filter(unit => !unit.dead || unit.kind === "hero");
 
@@ -3571,12 +3746,13 @@ const start = items => {
         hero.netX = info.x; hero.netZ = info.z; hero.facing = info.facing;
         if (firstSnapshot) { hero.x = info.x; hero.z = info.z; }
         Object.assign(hero, {
-          dead: info.dead, kills: info.kills, deaths: info.deaths, assists: info.assists || 0, cs: info.cs, recall: info.recall, respawn: info.respawn, stun: info.stun,
-          slow: info.slow, knifeSlow: info.knifeSlow, markTime: info.markTime, stealth: info.stealth, targetId: info.targetId, dashing: info.dashing,
+          dead: !!info.dead, kills: info.kills || 0, deaths: info.deaths || 0, assists: info.assists || 0, cs: info.cs || 0,
+          recall: info.recall || 0, respawn: info.respawn || 0, stun: info.stun || 0, slow: info.slow || 0, knifeSlow: info.knifeSlow || 0,
+          markTime: info.markTime || 0, stealth: !!info.stealth, targetId: info.targetId || 0, dashing: !!info.dashing,
           fogHidden: hidden.has(hero.id)
         });
-        Object.assign(hero.b, info.buffs);
-        hero.st.update({ ...info.stats, items: info.stats.items || hero.st.items });
+        for (const key in hero.b) hero.b[key] = info.buffs[key] || 0;
+        hero.st.update(info.stats);
       });
       firstSnapshot = false;
 
@@ -3585,12 +3761,16 @@ const start = items => {
         seenShots.add(info.id);
         let shot = clientShots.get(info.id);
         if (!shot) {
-          const mesh = createShotMesh(info.color, info.size, SHOT_SHAPE[info.kind], info.angle);
-          shot = { id: info.id, kind: info.kind, mesh, x: info.x, z: info.z, color: info.color, srcId: info.srcId };
+          if (!info.kind) continue;
+          const mesh = createShotMesh(info.color, info.size, SHOT_SHAPE[info.kind], info.angle || 0);
+          shot = {
+            id: info.id, kind: info.kind, mesh, x: info.x, z: info.z, color: info.color, srcId: info.srcId || 0,
+            dx: info.dx || 0, dz: info.dz || 0, speed: info.speed || 0
+          };
           clientShots.set(info.id, shot); projectiles.push(shot);
         }
-        shot.netX = info.x; shot.netZ = info.z; shot.dx = info.dx; shot.dz = info.dz; shot.speed = info.speed;
-        if (info.speed) { shot.x = info.x; shot.z = info.z; }
+        shot.netX = info.x; shot.netZ = info.z;
+        if (shot.speed) { shot.x = info.x; shot.z = info.z; }
       }
       for (let i = projectiles.length - 1; i >= 0; i--) {
         if (seenShots.has(projectiles[i].id)) continue;
@@ -3602,7 +3782,8 @@ const start = items => {
         seenZones.add(info.id);
         let zone = zones.find(other => other.id === info.id);
         if (!zone) {
-          zone = { id: info.id, kind: info.kind, x: info.x, z: info.z, r: info.r, t: info.t, ...(info.kind ? createSnareMesh(info.x, info.z, info.r) : createZoneMesh(info.x, info.z, info.r)) };
+          const kind = info.kind || 0;
+          zone = { id: info.id, kind, x: info.x, z: info.z, r: info.r, t: info.t, ...(kind ? createSnareMesh(info.x, info.z, info.r) : createZoneMesh(info.x, info.z, info.r)) };
           zones.push(zone);
         }
         zone.t = info.t;
@@ -3639,6 +3820,7 @@ const start = items => {
           if (!hero || !data) return;
           if (data.type === "input" && Number.isFinite(data.x) && Number.isFinite(data.z)) {
             hero.input = { x: clamp(data.x, -1, 1), z: clamp(data.z, -1, 1) };
+            hero.inputAt = performance.now();
           } else if (data.type === "command" && typeof data.name === "string") {
             handleCommand(hero, { name: data.name, slot: data.slot, x: data.x, z: data.z, id: data.id, item: data.item });
           }
@@ -3649,6 +3831,8 @@ const start = items => {
           hero.isBot = true; hero.input = { x: 0, z: 0 }; hero.wantedItem = null;
         }
       };
+      // Guests who dropped during champion select are handed to a bot straight away.
+      net.guests.forEach(conn => { if (!conn.open || conn.gone) net.screen.close(conn); });
     } else if (isClient) {
       net.screen = {
         data: data => { if (data && data.type === "snapshot") applySnapshot(data); },
@@ -4032,17 +4216,27 @@ const start = items => {
       if (isHost) {
         if (now - lastSend >= NET_INTERVAL) { lastSend = now; broadcast(); }
       } else if (isClient && net.hostConn && net.hostConn.open) {
-        const movement = readMovement(), key = movement.x + "," + movement.z;
-        if (key !== lastInputKey || now - lastInputAt > 250) {
+        // Direction changes go out at once; while moving, a keepalive follows unless the channel is backed up.
+        const movement = readMovement(), key = movement.x + "," + movement.z, changed = key !== lastInputKey;
+        const keepalive = (movement.x || movement.z) && now - lastInputAt >= INPUT_KEEPALIVE_MS && canSend(net.hostConn);
+        if ((changed || keepalive) && safeSend(net.hostConn, { type: "input", x: movement.x, z: movement.z })) {
           lastInputKey = key; lastInputAt = now;
-          try { net.hostConn.send({ type: "input", x: movement.x, z: movement.z }); } catch (error) { /* connection closing */ }
         }
+      }
+    }
+
+    // A guest whose input packets stop arriving must not keep walking forever.
+    function expireStaleInput(now) {
+      for (const hero of heroes) {
+        if (hero === player || hero.isBot || (!hero.input.x && !hero.input.z)) continue;
+        if (now - hero.inputAt > INPUT_STALE_MS) hero.input = { x: 0, z: 0 };
       }
     }
 
     function tick(now) {
       const elapsed = Math.min(2, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
+      if (isHost) expireStaleInput(now);
       if (!isClient) {
         for (let remaining = elapsed; remaining > 0; remaining -= .05) step(Math.min(.05, remaining));
       }
@@ -4068,6 +4262,8 @@ const start = items => {
     requestAnimationFrame(frame);
   }
 
+  // Closing the tab tells the other players immediately instead of waiting for the timeout.
+  addEventListener("pagehide", event => { if (!event.persisted && net.peer) net.peer.destroy(); });
   menu();
 };
 
