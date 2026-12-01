@@ -33,15 +33,26 @@ const SURGE_MANA = 25, SURGE_SPEED = .15, SURGE_TIME = 1.5, SURGE_COOLDOWN = 4;
 const RUSH_SPEED = 2, RUSH_TIME = 2, BURN_RATIO = .03, BURN_TIME = 2, BURN_TICK = .5;
 const ITEMS_URL = "https://raw.githubusercontent.com/RakanisHyper/moba-game/main/items.json?t=";
 
+// Session D: new item hooks, early tower armor, selling and Lyra flight.
+const TEMPEST_VOLLEY_EVERY = 4, TEMPEST_VOLLEY_RATIO = .25;
+const REND_RATIO = .05, REND_CAP = 70, STICK_REND_DAMAGE = 5, STICK_REND_MAX = 5;
+const PURSUIT_SPEED = 2.2;
+const STING_HEAL = 15, STING_AP = .1, STING_COOLDOWN = 1.5, STING_SLOW_TIME = 1.5;
+const BUZZ_TRIM = .75, BUZZ_AP = 15, BUZZ_TIME = 3;
+const EARLY_TOWER_TIME = 300, EARLY_TOWER_DAMAGE = .4;
+const SELL_RATIO = .7;
+const FLIGHT_STACKS = 25, FLIGHT_HEIGHT = 1.9;
+
 const DRAGON_SPAWN = 300, DRAGON_RESPAWN = 300, DRAGON_REWARD_GOLD = 300, DRAGON_REWARD_XP = 280;
 const DRAGON_BUFF_TIME = 120, DRAGON_DAMAGE = 1.15, DRAGON_AP = 25;
 const BRUSH_RADIUS = 4.2, BRUSH_REVEAL_DISTANCE = 3.5, REVEAL_TIME = 1.5, STEALTH_OPACITY = .45;
-const VISION_RANGE = Object.freeze({ hero: 22, minion: 13, tower: 20, core: 24 });
+const VISION_RANGE = Object.freeze({ hero: 42, minion: 22, tower: 32, core: 36 });
 const OVERDRIVE_TIME = 7, OVERDRIVE_MOVE = .25, OVERDRIVE_VAMP = .2, OVERDRIVE_REFUND = .4;
 const OVERDRIVE_AP = Object.freeze([0, .25, .4, .55]), OVERDRIVE_HASTE = Object.freeze([1, 2.5, 3, 3.5]);
 const VEXAR_RIFT_AP = .22, KAELEN_LUNGE_AP = .65;
-const WALL_CELL = 8, WALL_RADIUS = 1.5, WALL_OFFSET = 6.3;
-const LANE_GAPS = Object.freeze([-88, -44, 0, 44, 88]), LANE_GAP_HALF = 7.5;
+const WALL_CELL = 8, WALL_RADIUS = 1.5, WALL_OFFSET = 11;
+const LANE_GAPS = Object.freeze([-88, -44, 0, 44, 88]), LANE_GAP_HALF = 10;
+const LANE_WIDTH = 15.5, APPROACH_WIDTH = 11;
 const PROFILE_KEY = "aether_profile_v1";
 
 // Multiplayer networking constants.
@@ -98,7 +109,7 @@ const CHAMPIONS = deepFreeze({
     base: { hp: 480, mana: 300, regen: 8, ad: 40, as: .82, ms: 8.8 },
     growth: { hp: 64, mana: 35, regen: 0.9, ad: 2.2 },
     abilities: [
-      { name: "Astral Lance", cost: 40, cooldown: 10, aim: "line", range: SKILLSHOT_RANGE, desc: "Passive: every lance hit on a hero or monster grants Astral Momentum (+1.5% move speed and +1.2 ability power per stack, max 50). Hold to aim, release to fire a piercing lance (range 16) dealing 38 + 20 per rank plus 75% of item power (AP)." },
+      { name: "Astral Lance", cost: 40, cooldown: 10, aim: "line", range: SKILLSHOT_RANGE, desc: "Passive: every lance hit on a hero or monster grants Astral Momentum (+1.5% move speed and +1.2 ability power per stack, max 50). At 25+ stacks Lyra takes flight. Hold to aim, release to fire a piercing lance (range 16) dealing 38 + 20 per rank plus 75% of item power (AP)." },
       { name: "Gravity Snare", cost: 60, cooldown: 16, desc: "Draw an arcane circle (radius 5.5) around you. After 0.35s it detonates, damaging every enemy inside and stunning them for 2s." },
       { name: "Umbral Echo", cost: 50, cooldown: 18, desc: "Leave a Shadow Clone for 4s. Recast before it expires to blink back to it (even over walls) and gain 45% move speed for 2.5s." },
       { name: "Astral Overdrive", cost: 100, cooldown: 80, desc: "Ultimate (levels 6 / 12 / 18). For 7s enter an astral berserk: abilities 1, 2 and 3 recharge 2.5x / 3x / 3.5x faster, 40% of your current 1 and 2 cooldowns refund instantly, and you gain +25% / +40% / +55% AP, +25% move speed and 20% spell vamp." }
@@ -112,13 +123,18 @@ const STAT_LABELS = deepFreeze({
   regen: ["Mana Regen/s"], lifesteal: ["Lifesteal", true], crit: ["Crit Chance", true], ap: ["Ability Power"]
 });
 
-// Offline fallback: the same 11 items that ship in items.json (5 Tier 1 components, 6 Tier 2 legendaries).
+// Offline fallback and base of the item pool: 9 Tier 1 components and 12 Tier 2 legendaries.
+// An external items.json is merged on top of these (same id overrides, new ids extend).
 const DEFAULT_ITEMS = deepFreeze({
   riftsteel: { name: "Riftsteel Edge", code: "RE", icon: "sword", color: "#60a5fa", tier: 1, price: 350, buildsFrom: [], stats: { ad: 15, hp: 60 } },
   starlight: { name: "Starlight Prism", code: "SP", icon: "prism", color: "#a78bfa", tier: 1, price: 400, buildsFrom: [], stats: { ap: 45, mana: 120 } },
   pulsecoil: { name: "Pulse Coil", code: "PC", icon: "coil", color: "#2dd4bf", tier: 1, price: 350, buildsFrom: [], stats: { as: .2, mana: 60, regen: 2 } },
   titancore: { name: "Titan Core", code: "TC", icon: "core", color: "#f43f5e", tier: 1, price: 450, buildsFrom: [], stats: { hp: 260 } },
   drifttreads: { name: "Drift Treads", code: "DT", icon: "boots", color: "#a3e635", tier: 1, price: 300, buildsFrom: [], stats: { ms: 1 } },
+  emberfang: { name: "Emberfang Dagger", code: "EF", icon: "dagger", color: "#fb923c", tier: 1, price: 400, buildsFrom: [], stats: { ad: 12, as: .15 } },
+  aetherstone: { name: "Aetherstone Shard", code: "AS", icon: "shard", color: "#38bdf8", tier: 1, price: 400, buildsFrom: [], stats: { ap: 35, mana: 80 } },
+  ironhide: { name: "Ironhide Plate", code: "IH", icon: "plate", color: "#94a3b8", tier: 1, price: 400, buildsFrom: [], stats: { hp: 220, ad: 6 } },
+  zephyrwing: { name: "Zephyr Wing", code: "ZW", icon: "wing", color: "#67e8f9", tier: 1, price: 350, buildsFrom: [], stats: { ms: .6, as: .1 } },
   bastion: {
     name: "Bastion Greatsword", code: "BG", icon: "greatsword", color: "#38bdf8", tier: 2, price: 1100, buildsFrom: ["riftsteel", "titancore"],
     stats: { ad: 35, hp: 320 }, passive: "Heavy Impact", passiveText: "Basic attacks deal +18 physical damage on hit."
@@ -142,12 +158,39 @@ const DEFAULT_ITEMS = deepFreeze({
   nullfire: {
     name: "Nullfire Reactor", code: "NR", icon: "reactor", color: "#c084fc", tier: 2, price: 1250, buildsFrom: ["starlight", "titancore"],
     stats: { ap: 80, hp: 260, mana: 150 }, passive: "Nullburn", passiveText: "Abilities burn targets for 3% of their max health as magic damage over 2s."
+  },
+  tempestfang: {
+    name: "Tempest Fang", code: "TF", icon: "fang", color: "#fb923c", tier: 2, price: 1200, buildsFrom: ["emberfang", "zephyrwing"],
+    stats: { ad: 30, as: .3, ms: .5 }, passive: "Tempest Volley", passiveText: "Every 4th basic attack looses homing bolts at up to 3 nearby enemies, each dealing 25% AD physical damage."
+  },
+  executionshard: {
+    name: "Execution Shard", code: "ES", icon: "blade", color: "#f87171", tier: 2, price: 1250, buildsFrom: ["emberfang", "riftsteel"],
+    stats: { ad: 45, crit: .1 }, passive: "Rending Blow", passiveText: "Basic attacks deal bonus physical damage equal to 5% of the target's missing health (max 70)."
+  },
+  bloodreaver: {
+    name: "Bloodreaver", code: "BR", icon: "reaver", color: "#be123c", tier: 2, price: 1300, buildsFrom: ["ironhide", "riftsteel"],
+    stats: { ad: 30, hp: 300, lifesteal: .08 }, passive: "Stick & Rend", passiveText: "Consecutive basic attacks on the same target stack Rend (max 5), each stack adding +5 physical damage."
+  },
+  riftbreaker: {
+    name: "Riftbreaker", code: "RB", icon: "bolt", color: "#a3e635", tier: 2, price: 1100, buildsFrom: ["zephyrwing", "ironhide"],
+    stats: { ad: 25, hp: 220, ms: 1 }, passive: "Relentless Pursuit", passiveText: "Gain +2.2 move speed while chasing an enemy out of attack range."
+  },
+  venomorb: {
+    name: "Venom Orb", code: "VO", icon: "orb", color: "#4ade80", tier: 2, price: 1250, buildsFrom: ["aetherstone", "ironhide"],
+    stats: { ap: 70, hp: 240 }, passive: "Mosquito Sting", passiveText: "Abilities that hit an enemy sting it: slow 40% for 1.5s and heal you for 15 + 10% AP (1.5s cooldown)."
+  },
+  astralhourglass: {
+    name: "Astral Hourglass", code: "AH", icon: "hourglass", color: "#fde047", tier: 2, price: 1300, buildsFrom: ["aetherstone", "starlight"],
+    stats: { ap: 75, mana: 300, regen: 8 }, passive: "Arcane Buzz", passiveText: "Casting an ability trims 0.75s off your other basic abilities' cooldowns and grants +15 AP for 3s."
   }
 });
 let ITEMS = DEFAULT_ITEMS;
 let ITEM_IDS = Object.freeze(Object.keys(ITEMS));
 
 const cleanText = (value, max = 60) => String(value).replace(/[<>&"]/g, "").slice(0, max);
+const esc = value => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// Passive names are compared by letters only, so "Stick & Rend" still matches after external text cleaning.
+const passiveKey = name => String(name).replace(/[^a-z]/gi, "").toLowerCase();
 
 // Validates items.json (or items received from the host) and returns a frozen item table, or null if nothing usable.
 const normalizeItems = raw => {
@@ -178,6 +221,14 @@ const normalizeItems = raw => {
   return Object.keys(clean).length ? deepFreeze(clean) : null;
 };
 
+// External items override items with the same id and extend the pool with new ones.
+const mergeItems = external => {
+  if (!external) return DEFAULT_ITEMS;
+  const merged = { ...DEFAULT_ITEMS, ...external }, result = {};
+  for (const id in merged) result[id] = { ...merged[id], buildsFrom: merged[id].buildsFrom.filter(component => component !== id && merged[component]) };
+  return deepFreeze(result);
+};
+
 const adoptItems = raw => {
   const next = raw && normalizeItems(raw);
   if (!next || JSON.stringify(next) === JSON.stringify(ITEMS)) return false;
@@ -189,7 +240,7 @@ const loadItems = async () => {
   try {
     const response = await fetch(ITEMS_URL + Date.now(), { cache: "no-store" });
     if (!response.ok) throw new Error("items.json " + response.status);
-    return normalizeItems(await response.json()) || DEFAULT_ITEMS;
+    return mergeItems(normalizeItems(await response.json()));
   } catch (error) { return DEFAULT_ITEMS; }
 };
 
@@ -219,7 +270,41 @@ const craftPlan = (ownedIds, id) => {
   }
   return { cost: Math.max(0, cost), used };
 };
-const hasPassive = (hero, name) => !!hero.st && hero.st.items.some(id => ITEMS[id] && ITEMS[id].passive === name);
+
+// Per-component ownership for a recipe (each owned copy is only counted once).
+const componentStatus = (ownedIds, id) => {
+  const pool = [...ownedIds];
+  return ITEMS[id].buildsFrom.map(componentId => {
+    const index = pool.indexOf(componentId);
+    if (index >= 0) { pool.splice(index, 1); return { id: componentId, owned: true }; }
+    return { id: componentId, owned: false };
+  });
+};
+
+// Quick Buy: complete the item when every component is owned, otherwise buy the next missing component you can afford.
+const quickStep = (ownedIds, gold, id) => {
+  const item = ITEMS[id];
+  if (item.tier >= 2 && ownedIds.includes(id)) return { action: "owned" };
+  const missing = componentStatus(ownedIds, id).filter(entry => !entry.owned);
+  if (!missing.length) {
+    const plan = craftPlan(ownedIds, id);
+    return gold >= plan.cost ? { action: "buy", item: id, cost: plan.cost } : { action: "need", cost: plan.cost };
+  }
+  let cheapest = Infinity, slotBlocked = false;
+  for (const entry of missing) {
+    const plan = craftPlan(ownedIds, entry.id);
+    if (ownedIds.length - plan.used.length >= MAX_ITEMS) { slotBlocked = true; continue; }
+    if (gold >= plan.cost) return { action: "buy", item: entry.id, cost: plan.cost };
+    cheapest = Math.min(cheapest, plan.cost);
+  }
+  return cheapest === Infinity && slotBlocked ? { action: "full" } : { action: "need", cost: cheapest === Infinity ? 0 : cheapest };
+};
+
+const hasPassive = (hero, name) => {
+  if (!hero.st) return false;
+  const key = passiveKey(name);
+  return hero.st.items.some(id => ITEMS[id] && ITEMS[id].passive && passiveKey(ITEMS[id].passive) === key);
+};
 const itemIconSvg = id => {
   const item = ITEMS[id], c = item.color;
   const art = {
@@ -233,7 +318,17 @@ const itemIconSvg = id => {
     scythe: `<path d="M18 60L40 8" stroke="#6d5a2a" stroke-width="5" stroke-linecap="round"/><path d="M40 8Q64 10 58 36Q54 20 36 19Z" fill="#e5e7eb" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"/><path d="M26 44L34 46" stroke="${c}" stroke-width="3" stroke-linecap="round"/>`,
     wingboots: `<path d="M22 10H40V32L55 39Q60 42 60 48V56H17V10Z" fill="${c}" stroke="#24263a" stroke-width="2" stroke-linejoin="round"/><rect x="17" y="52" width="43" height="6" rx="2" fill="#24263a"/><path d="M22 16L3 6 8 22 2 28 10 32 6 40 22 36Z" fill="#f9fafb" stroke="#9ca3af" stroke-width="1.4" stroke-linejoin="round"/>`,
     crown: `<path d="M8 50L12 20L24 34L32 12L40 34L52 20L56 50Z" fill="url(#g)" stroke="#fef9c3" stroke-width="2" stroke-linejoin="round"/><rect x="8" y="50" width="48" height="7" rx="2" fill="${c}" stroke="#fef9c3" stroke-width="1.5"/><circle cx="12" cy="18" r="3.2" fill="#fff"/><circle cx="32" cy="9" r="3.2" fill="#fff"/><circle cx="52" cy="18" r="3.2" fill="#fff"/><circle cx="32" cy="40" r="4" fill="#ef4444" stroke="#fff" stroke-width="1.2"/>`,
-    reactor: `<circle cx="32" cy="32" r="23" fill="#24263a" stroke="${c}" stroke-width="3"/><circle cx="32" cy="32" r="15" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="5 4"/><circle cx="32" cy="32" r="10" fill="url(#g)"/><path d="M32 4V16M32 48V60M4 32H16M48 32H60" stroke="${c}" stroke-width="3.5" stroke-linecap="round"/><circle cx="32" cy="32" r="4" fill="#fff"/>`
+    reactor: `<circle cx="32" cy="32" r="23" fill="#24263a" stroke="${c}" stroke-width="3"/><circle cx="32" cy="32" r="15" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="5 4"/><circle cx="32" cy="32" r="10" fill="url(#g)"/><path d="M32 4V16M32 48V60M4 32H16M48 32H60" stroke="${c}" stroke-width="3.5" stroke-linecap="round"/><circle cx="32" cy="32" r="4" fill="#fff"/>`,
+    dagger: `<g transform="rotate(45 32 32)"><path d="M32 6L37 40H27Z" fill="#fde7d0" stroke="${c}" stroke-width="2" stroke-linejoin="round"/><rect x="22" y="40" width="20" height="4" rx="2" fill="${c}"/><rect x="29" y="44" width="6" height="11" fill="#44273f"/><circle cx="32" cy="58" r="3.5" fill="${c}"/></g><path d="M12 14q-7 9 0 16q7-7 0-16Z" fill="${c}" opacity=".9"/>`,
+    shard: `<path d="M32 4L46 24L38 58H26L18 24Z" fill="url(#g)" stroke="#fff" stroke-opacity=".7" stroke-width="2" stroke-linejoin="round"/><path d="M32 4V58M18 24H46" stroke="#fff" stroke-opacity=".45" stroke-width="1.4"/><path d="M52 10l2 5 5 2-5 2-2 5-2-5-5-2 5-2Z" fill="#e0f2fe"/>`,
+    plate: `<path d="M12 10H52V34Q52 52 32 60Q12 52 12 34Z" fill="#475569" stroke="${c}" stroke-width="3" stroke-linejoin="round"/><path d="M32 10V58M12 28H52" stroke="${c}" stroke-width="2.5"/><circle cx="32" cy="28" r="5" fill="url(#g)"/>`,
+    wing: `<path d="M8 50Q10 20 40 8Q36 22 54 20Q40 26 44 36Q34 34 30 46Q24 40 8 50Z" fill="url(#g)" stroke="#fff" stroke-opacity=".8" stroke-width="2" stroke-linejoin="round"/><path d="M14 46Q26 30 40 14" stroke="#fff" stroke-opacity=".6" stroke-width="1.5" fill="none"/>`,
+    fang: `<path d="M14 6Q54 32 14 58" fill="none" stroke="${c}" stroke-width="5" stroke-linecap="round"/><path d="M14 6V58" stroke="#e5e7eb" stroke-width="1.8"/><path d="M16 32H56" stroke="#fde68a" stroke-width="3"/><path d="M56 32L46 26V38Z" fill="#fff"/><path d="M20 20L48 12M20 44L48 52" stroke="${c}" stroke-width="2.5" stroke-linecap="round"/>`,
+    blade: `<path d="M32 3L44 14L38 40L32 61L26 40L20 14Z" fill="#e5e7eb" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"/><path d="M32 3V61" stroke="#9ca3af" stroke-width="1.5"/><path d="M12 30L24 34M52 30L40 34" stroke="${c}" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="22" r="4" fill="${c}"/>`,
+    reaver: `<path d="M30 8L34 60" stroke="#6d5a2a" stroke-width="5" stroke-linecap="round"/><path d="M32 12Q60 10 56 34Q46 22 32 28Z" fill="#e5e7eb" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"/><path d="M32 12Q6 14 10 38Q18 24 32 28Z" fill="#cbd5e1" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"/><circle cx="32" cy="20" r="4" fill="${c}"/>`,
+    bolt: `<path d="M38 4L16 36H30L24 60L50 26H35Z" fill="url(#g)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M8 50H24M44 14H58" stroke="${c}" stroke-width="3" stroke-linecap="round"/>`,
+    orb: `<circle cx="32" cy="36" r="22" fill="url(#g)" stroke="#fff" stroke-opacity=".7" stroke-width="2.5"/><path d="M32 20Q44 36 32 52Q20 36 32 20Z" fill="#052e16" opacity=".55"/><path d="M52 6L44 20M52 6L57 18" stroke="${c}" stroke-width="3" stroke-linecap="round"/><ellipse cx="23" cy="26" rx="5" ry="3" fill="#fff" opacity=".6"/>`,
+    hourglass: `<path d="M16 6H48M16 58H48" stroke="${c}" stroke-width="5" stroke-linecap="round"/><path d="M20 8Q20 28 32 32Q44 28 44 8Z" fill="url(#g)" opacity=".9"/><path d="M20 56Q20 36 32 32Q44 36 44 56Z" fill="#24263a"/><path d="M20 8Q20 28 32 32Q44 28 44 8ZM20 56Q20 36 32 32Q44 36 44 56Z" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="2"/><path d="M32 36V54" stroke="#fef9c3" stroke-width="2"/>`
   };
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><radialGradient id="g" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="${c}"/></radialGradient></defs>${art[item.icon] || art.core}</svg>`;
 };
@@ -354,7 +449,7 @@ function startBackdrop() {
   scene.add(new THREE.HemisphereLight(0xa5b4fc, 0x1a2e1a, .95));
   const sun = new THREE.DirectionalLight(0xfff1dc, .8); sun.position.set(60, 100, 40); scene.add(sun);
 
-  const FOG_W = 400, FOG_H = 220, CORE_X = 165;
+  const CORE_X = 165;
   const laneZ = x => 18 + 54 * (1 - (x / 180) ** 2);
   const edgeZ = x => 14 + 84 * Math.max(0, 1 - (x / 185) ** 2);
   const colorOf = team => (team === 0 ? 0x22d3ee : 0xef4444);
@@ -385,7 +480,7 @@ function startBackdrop() {
   for (const lane of [-1, 1]) {
     const points = [];
     for (let x = -CORE_X; x <= CORE_X; x += 4) points.push({ x, z: lane * laneZ(x) });
-    strip(points, 9, .08, laneMaterial);
+    strip(points, LANE_WIDTH, .08, laneMaterial);
   }
   for (const side of [-1, 1]) {
     const border = [];
@@ -445,12 +540,7 @@ function startBackdrop() {
     walkers.push(walker); bodies.push(walker);
   }
 
-  // Fog of War shroud over the ground, lifted around allied (blue) vision like in a match.
-  const fogCanvas = document.createElement("canvas"); fogCanvas.width = 512; fogCanvas.height = 282;
-  const fogCtx = fogCanvas.getContext("2d"), fogTexture = new THREE.CanvasTexture(fogCanvas);
-  const fogPlane = new THREE.Mesh(new THREE.PlaneGeometry(FOG_W, FOG_H), new THREE.MeshBasicMaterial({ map: fogTexture, transparent: true, depthWrite: false }));
-  fogPlane.rotation.x = -Math.PI / 2; fogPlane.position.y = .45; fogPlane.renderOrder = 2; scene.add(fogPlane);
-
+  // Visibility-only Fog of War: enemy walkers are hidden outside allied vision, but the ground stays bright.
   const watchedBy = (watchers, body) => watchers.some(watcher => Math.hypot(watcher.x - body.x, watcher.z - body.z) <= VISION_RANGE[watcher.kind]);
   const computeBackdropVision = () => {
     const watchers = bodies.filter(body => body.team === 0 && VISION_RANGE[body.kind]);
@@ -458,22 +548,6 @@ function startBackdrop() {
       body.fogHidden = !(body.team === 0 || body.structure || (!body.stealth && watchedBy(watchers, body)));
       body.group.visible = !body.fogHidden;
     }
-    return watchers;
-  };
-  const drawFog = watchers => {
-    const width = fogCanvas.width, height = fogCanvas.height, scaleX = width / FOG_W, scaleY = height / FOG_H;
-    fogCtx.globalCompositeOperation = "source-over"; fogCtx.clearRect(0, 0, width, height);
-    fogCtx.fillStyle = "rgba(3,4,10,.6)"; fogCtx.fillRect(0, 0, width, height);
-    fogCtx.globalCompositeOperation = "destination-out";
-    for (const watcher of watchers) {
-      const range = VISION_RANGE[watcher.kind];
-      fogCtx.save(); fogCtx.translate((watcher.x + FOG_W / 2) * scaleX, (watcher.z + FOG_H / 2) * scaleY); fogCtx.scale(scaleX, scaleY);
-      const gradient = fogCtx.createRadialGradient(0, 0, range * .55, 0, 0, range);
-      gradient.addColorStop(0, "rgba(0,0,0,1)"); gradient.addColorStop(1, "rgba(0,0,0,0)");
-      fogCtx.fillStyle = gradient; fogCtx.beginPath(); fogCtx.arc(0, 0, range, 0, Math.PI * 2); fogCtx.fill();
-      fogCtx.restore();
-    }
-    fogCtx.globalCompositeOperation = "source-over"; fogTexture.needsUpdate = true;
   };
 
   let angle = Math.random() * 6.28, elapsed = 0, visionTimer = 0, frameId = 0, last = performance.now();
@@ -491,7 +565,7 @@ function startBackdrop() {
     }
     spinners.forEach((crystal, i) => { crystal.rotation.y += dt * 1.6; crystal.position.y = 7.7 + Math.sin(elapsed * 2 + i) * .25; });
     visionTimer -= dt;
-    if (visionTimer <= 0) { visionTimer = .2; drawFog(computeBackdropVision()); }
+    if (visionTimer <= 0) { visionTimer = .2; computeBackdropVision(); }
     const targetX = Math.sin(angle * .7) * 40, targetZ = Math.cos(angle * .5) * 15;
     camera.position.set(targetX + Math.cos(angle) * 115, 72 + Math.sin(angle * .8) * 10, targetZ + Math.sin(angle) * 85);
     camera.lookAt(targetX, 0, targetZ);
@@ -506,7 +580,7 @@ function startBackdrop() {
         if (object.geometry) object.geometry.dispose();
         if (object.material) [].concat(object.material).forEach(mat => { if (mat.map) mat.map.dispose(); mat.dispose(); });
       });
-      fogTexture.dispose(); renderer.dispose();
+      renderer.dispose();
       if (renderer.forceContextLoss) renderer.forceContextLoss();
       renderer.domElement.remove();
     }
@@ -573,6 +647,8 @@ class Stats {
   }
   buy(id) {
     if (typeof id !== "string" || !ITEM_IDS.includes(id)) return false;
+    // Tier 2 legendaries are unique: a second copy can never be bought.
+    if (ITEMS[id].tier >= 2 && this.#items.includes(id)) return false;
     const { cost, used } = craftPlan(this.#items, id);
     if (this.#gold < cost || this.#items.length - used.length >= MAX_ITEMS) return false;
     const delta = itemTotals([id]), removed = itemTotals(used);
@@ -583,8 +659,21 @@ class Stats {
     this.#applyDelta(delta);
     return true;
   }
+  // Sells one owned item for 70% of its gold value and removes its stat bonuses.
+  sell(id) {
+    const index = typeof id === "string" ? this.#items.indexOf(id) : -1;
+    if (index < 0 || !ITEMS[id]) return false;
+    const delta = itemTotals([id]);
+    for (const key in delta) delta[key] = -delta[key];
+    this.#items.splice(index, 1);
+    this.#applyDelta(delta);
+    this.#gold += Math.round(ITEMS[id].price * SELL_RATIO);
+    return true;
+  }
   valid() {
     if (this.#items.length > MAX_ITEMS || !this.#items.every(id => ITEM_IDS.includes(id))) return false;
+    const legendary = this.#items.filter(id => ITEMS[id].tier >= 2);
+    if (new Set(legendary).size !== legendary.length) return false;
     const { base, growth } = CHAMPIONS[this.#champion], bonus = itemTotals(this.#items);
     const lv = this.#level, gained = lv - 1, spent = this.#ranks[0] + this.#ranks[1] + this.#ranks[2];
     return this.#hp <= this.#maxHp + .01 && lv <= 20 && spent <= lv && this.#ranks[3] <= Math.floor(lv / 6)
@@ -713,9 +802,16 @@ const start = items => {
   .a-shophead{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:14px;color:#c4b5fd}
   .a-shophead span{font-size:11px;color:#9ca3af;flex:1}
   .a-tier{margin:12px 0 0;font-size:11px;letter-spacing:2px;color:#a78bfa}
-  .a-shopgrid{display:grid;grid-template-columns:repeat(3,210px);gap:10px;margin-top:8px}
-  #a-ui #a-shop .a-shopgrid button{display:flex;gap:10px;align-items:center;min-width:0;padding:8px 10px;text-align:left;font-size:11px;line-height:1.5}
+  .a-shopgrid{display:grid;grid-template-columns:repeat(3,210px);gap:10px;margin-top:8px;align-items:start}
+  .a-shopcard{display:flex;flex-direction:column;gap:4px}
+  #a-ui #a-shop .a-shopgrid button[data-b]{display:flex;gap:10px;align-items:center;min-width:0;padding:8px 10px;text-align:left;font-size:11px;line-height:1.5}
   #a-ui #a-shop button.off{opacity:.45}
+  .a-comps{font-size:11px;line-height:1.5;padding:4px 8px;background:#12121d;border:1px solid #26263a}
+  .a-comps .own{color:#4ade80} .a-comps .need{color:#fbbf24}
+  #a-ui #a-shop .a-qbtn{min-width:0;width:100%;padding:5px 6px;font-size:11px;border-color:#22d3ee}
+  .a-sellrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-height:24px;align-items:center}
+  #a-ui #a-shop .a-sellrow button{min-width:0;padding:4px 8px;font-size:11px;border-color:#f87171}
+  #a-ui #a-shop .a-sellrow button:hover{background:#7f1d1d}
   #a-shop button img{width:52px;height:52px;flex:none;pointer-events:none}
   #a-shop button b{display:block;font-size:12px} #a-shop button em{display:block;font-style:normal;color:#facc15;margin-bottom:2px}
   #a-shop .a-passive{display:block;color:#fcd34d;margin-top:3px} #a-shop .a-recipe{display:block;color:#9ca3af;margin-top:2px}
@@ -1210,6 +1306,7 @@ const start = items => {
     const sideOf = team => (team === 0 ? -1 : 1);
     const teamName = team => (team === 0 ? "BLUE" : "RED");
     const angleGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.ceil(seconds) % 60).padStart(2, "0")}`;
 
     // Stealth bush patches (mirrored into all four quadrants).
     const brushSpots = [[0, 18], [24, 0], [0, 56], [28, 60], [58, 46], [96, 36]];
@@ -1432,10 +1529,10 @@ const start = items => {
       for (const lane of [-1, 1]) {
         const lanePoints = [];
         for (let x = -CORE_X; x <= CORE_X; x += 3) lanePoints.push({ x, z: lane * laneZ(x) });
-        ribbon(lanePoints, 9, .08, stone, 9);
+        ribbon(lanePoints, LANE_WIDTH, .08, stone, 9);
         for (const side of [-1, 1]) {
           const approach = Array.from({ length: 9 }, (_, i) => ({ x: side * (CORE_X - 15 * i / 8), z: lane * laneZ(side * MINION_START) * i / 8 }));
-          ribbon(approach, 7, .05, stone, 9);
+          ribbon(approach, APPROACH_WIDTH, .05, stone, 9);
         }
       }
 
@@ -1526,15 +1623,6 @@ const start = items => {
       instances(geo("Cone", .6, 2, 4), standard(0x16a34a, .18, { transparent: true, opacity: .72 }), blades);
     }
     buildArena();
-
-    // Fog of War shroud lying over the ground; redrawn a few times a second with holes around allied vision.
-    const FOG_W = 400, FOG_H = 220;
-    const fogCanvas = document.createElement("canvas"); fogCanvas.width = 512; fogCanvas.height = 282;
-    const fogCtx = fogCanvas.getContext("2d"), fogTexture = new THREE.CanvasTexture(fogCanvas);
-    const fogPlane = new THREE.Mesh(new THREE.PlaneGeometry(FOG_W, FOG_H), new THREE.MeshBasicMaterial({ map: fogTexture, transparent: true, depthWrite: false }));
-    fogPlane.rotation.x = -Math.PI / 2; fogPlane.position.y = .45; fogPlane.renderOrder = 2; scene.add(fogPlane);
-    let fogTimer = 0;
-
     const pads = [-1, 1].map(side => ({ x: side * FOUNTAIN_X, z: 0, r: FOUNTAIN_RADIUS }));
     pads.forEach((pad, team) => {
       const group = pivot(scene, pad.x, 0, 0);
@@ -1637,6 +1725,12 @@ const start = items => {
         if (sourceId === player.id || targetId === player.id) floatText(x, z, Math.round(amount) + (crit ? "!" : ""), crit ? "#fbbf24" : magic ? "#c084fc" : targetId === player.id ? "#f87171" : "#fff");
         burst(x, 1.6, z, magic ? 0xc084fc : color, 3, 4);
       },
+      // Early-game turret armor feedback for the attacker.
+      armor: (sourceId, x, z, height) => {
+        if (sourceId !== player.id) return;
+        floatText(x, z, "🛡 FORTIFIED -60%", "#93c5fd", (height || 9) + 2, true);
+        ring(x, z, 3.5, 0x93c5fd, .35);
+      },
       reward: (x, z, gold) => floatText(x, z, "+" + gold, "#facc15", 4),
       fountain: (heroId, x, z, hp, mana) => {
         if (heroId !== player.id) return;
@@ -1646,7 +1740,11 @@ const start = items => {
       recalled: heroId => { if (heroId === player.id) openShop(); },
       tamper: () => floatText(player.x, player.z, "Integrity violation", "#f87171", 5),
       announce: (text, color) => showAnnouncement(text, hex(color)),
-      momentum: (heroId, x, z, stacks) => { if (heroId === player.id) floatText(x, z, `Astral Momentum x${stacks}`, "#c4b5fd", 4.5); }
+      momentum: (heroId, x, z, stacks) => {
+        if (heroId !== player.id) return;
+        floatText(x, z, `Astral Momentum x${stacks}`, "#c4b5fd", 4.5);
+        if (stacks === FLIGHT_STACKS) floatText(x, z, "FLIGHT!", "#67e8f9", 6, true);
+      }
     };
     const emit = (name, ...args) => {
       if (!document.hidden) effects[name](...args);
@@ -1763,6 +1861,13 @@ const start = items => {
         rig.capeTail = pivot(rig.cape, 0, -.9, 0);
         part(rig.capeTail, geo("Box", 1.1, 1, .05), robe, 0, -.5, 0);
         part(rig.capeTail, geo("Box", 1.12, .07, .07), gold, 0, -1, 0);
+        // Astral wings, only shown (and flapping) while Lyra is in flight mode.
+        rig.wings = [-1, 1].map(side => {
+          const wing = pivot(rig.torso, side * .3, .9, -.5);
+          part(wing, geo("Cone", .32, 2.6, 4), sharedBasic(0x67e8f9, .55, true), side * 1.1, .4, 0, false).rotation.z = -side * 1.25;
+          part(wing, geo("Cone", .22, 1.8, 4), sharedBasic(0xc4b5fd, .6, true), side * .85, -.1, 0, false).rotation.z = -side * 1.5;
+          wing.visible = false; return wing;
+        });
         rig.motes = pivot(model, 0, 2.6, 0);
         for (let k = 0; k < 5; k++) {
           const angle = k * Math.PI * 2 / 5;
@@ -1951,7 +2056,7 @@ const start = items => {
         id: id === null ? nextId++ : id, kind, team, x, z, prevX: x, prevZ: z, netX: x, netZ: z, facing, vel: 0, stride: Math.random() * 6,
         r: 1, maxHp: props.hp || 1, hp: props.hp || 1, dmg: 0, range: 0, cd: 0, rate: 1, speed: 0, slow: 0, knifeSlow: 0, stun: 0,
         marks: {}, markTime: 0, markMesh: null, stunMesh: null, shieldMesh: null, cleave: 0, spin: 0, dashFx: 0,
-        kick: 0, aim: 0, flash: 0, flashing: false, aimId: 0, burn: null, lateral: 0, root,
+        kick: 0, aim: 0, flash: 0, flashing: false, aimId: 0, burn: null, lateral: 0, root, armorAt: -99,
         variant: "", reveal: 0, stealth: false, bush: -1, fogHidden: false, ghostly: false, swings: 0, stuck: 0, ...visual, ...props
       };
       if (kind === "tower") {
@@ -2043,7 +2148,7 @@ const start = items => {
           && !units.some(other => !other.dead && hides(other) && other.team !== unit.team && (other.bush === unit.bush || dist(other, unit) < BRUSH_REVEAL_DISTANCE));
       }
     }
-    // Fog of War: enemies are visible only inside allied vision (hero 22, minion 13, tower 20, core 24) and when not stealthed.
+    // Fog of War: enemies are visible only inside allied vision (hero 42, minion 22, tower 32, core 36) and when not stealthed.
     function computeVision(team) {
       const set = visible[team]; set.clear();
       const watchers = units.filter(unit => unit.team === team && !unit.dead && VISION_RANGE[unit.kind]);
@@ -2100,10 +2205,21 @@ const start = items => {
       if (ability && !isStructure(target) && hasPassive(source, "Nullburn")) {
         target.burn = { left: BURN_TIME, tick: BURN_TICK, damage: maxOf(target) * BURN_RATIO * BURN_TICK / BURN_TIME, source };
       }
+      // Mosquito Sting: ability hits slow the target and heal the caster.
+      if (ability && !isStructure(target) && hasPassive(source, "Mosquito Sting") && source.stingCd <= 0) {
+        source.stingCd = STING_COOLDOWN; source.st.heal(STING_HEAL + STING_AP * apOf(source));
+        target.slow = Math.max(target.slow, STING_SLOW_TIME);
+        emit("burst", target.x, 1.6, target.z, 0x4ade80, 6, 5);
+      }
     }
 
     function hurt(target, amount, source, crit = false, ability = false, magic = false) {
       if (target.dead || over || !open(target)) return 0;
+      // Early-game fortification: towers take 60% less damage until 5:00.
+      if (target.kind === "tower" && time < EARLY_TOWER_TIME) {
+        amount *= EARLY_TOWER_DAMAGE;
+        if (time - target.armorAt > 1.2) { target.armorAt = time; emit("armor", source ? source.id : 0, target.x, target.z, target.h); }
+      }
       const dealt = Math.min(amount, hpOf(target));
       if (target.st) target.st.hit(amount); else target.hp -= amount;
       if (target.kind === "hero") target.recall = 0;
@@ -2156,8 +2272,8 @@ const start = items => {
         target.root.visible = false; target.target = null; target.moveTo = null; target.recall = 0;
         target.dash = null; target.b.edge = 0; target.b.dragon = 0; endDashCharge(target);
         if (target.b.echo > 0) { target.b.echo = 0; target.st.setCd(2, target.echoCooldown); }
-        target.b.blink = 0; target.b.surge = 0; target.b.rush = 0; target.stun = 0; target.burn = null;
-        target.marks = {}; target.markTime = 0; target.slow = 0; target.knifeSlow = 0;
+        target.b.blink = 0; target.b.surge = 0; target.b.rush = 0; target.b.buzz = 0; target.stun = 0; target.burn = null;
+        target.marks = {}; target.markTime = 0; target.slow = 0; target.knifeSlow = 0; target.rend = null;
         emit("sound", 200, .4, "sawtooth", .2, -150);
       }
       const gold = dragonKill ? DRAGON_REWARD_GOLD : { minion: 22, camp: 75, hero: 300, tower: 150, core: 0 }[target.kind] || 0;
@@ -2277,8 +2393,6 @@ const start = items => {
       const offset = unit.lateral * scale * Math.min(1, length / 8);
       return { x: tx - dz / length * offset, z: tz + dx / length * offset };
     }
-
-    // Soft push away from nearby allied minions, mostly sideways, so a wave spreads across the lane instead of stacking.
     function spreadOut(unit, dt) {
       let pushX = 0, pushZ = 0;
       for (const other of units) {
@@ -2352,7 +2466,17 @@ const start = items => {
       const beam = part(recall, geo("Cylinder", 1.6, 1.6, 7, 20, 1, true), sharedBasic(0x8b5cf6, .16, true), 0, 3.5, 0, false);
       const edge = flatRing(hero.root, 1.5, 1.85, sharedBasic(0xff1744, .75, true), .27);
       orbit.visible = aura.visible = recall.visible = edge.visible = false;
-      hero.visuals = { orbit, aura, flame, orbs, swirl, recall, segments, beam, edge, ghostTimer: 0, trailTimer: 0, sparkTimer: 0, momentumTimer: 0, clone: null };
+      // Flight mode ground shadow and aura ring (Lyra, 25+ Astral Momentum).
+      let flightAura = null;
+      if (lyra) {
+        flightAura = pivot(hero.root, 0, 0, 0);
+        const shadow = part(flightAura, geo("Circle", 1.5, 28), sharedBasic(0x000000, .35), 0, .2, 0, false);
+        shadow.rotation.x = -Math.PI / 2;
+        flatRing(flightAura, 1.7, 2.1, sharedBasic(0x67e8f9, .7, true), .22, 40);
+        flatRing(flightAura, 2.5, 2.65, sharedBasic(0xc4b5fd, .5, true), .22, 40);
+        flightAura.visible = false;
+      }
+      hero.visuals = { orbit, aura, flame, orbs, swirl, recall, segments, beam, edge, flightAura, ghostTimer: 0, trailTimer: 0, sparkTimer: 0, momentumTimer: 0, clone: null };
     }
 
     roster.forEach(entry => {
@@ -2361,11 +2485,12 @@ const start = items => {
       const hero = spawn("hero", entry.team, side * FOUNTAIN_X, offsetZ, {
         r: 1, champion, range: kit.range, st: new Stats(champion), isBot: !entry.human, lane: entry.lane, kills: 0, deaths: 0, assists: 0, cs: 0, respawn: 0, damagers: {},
         melee: kit.melee, recall: 0, rate: 1, dmg: 0, target: null, targetId: 0, moveTo: null, retreat: false, input: { x: 0, z: 0 },
-        dash: null, chargeCooldown: 0, echoCooldown: 0, wantedItem: null, surgeCd: 0, phaseCount: 0, streak: { count: 0, last: -999 }
+        dash: null, chargeCooldown: 0, echoCooldown: 0, wantedItem: null, surgeCd: 0, phaseCount: 0, streak: { count: 0, last: -999 },
+        rend: null, volleyCount: 0, stingCd: 0, chasing: false, flight: 0
       });
       hero.b = {
         as: 0, asM: 0, ms: 0, msM: 0, ult: 0, ultAs: 0, ultMs: 0, ultAp: 0, ultHaste: 1, ad: 0, edge: 0, edgeRank: 0, charge: 0,
-        momentum: 0, echo: 0, echoX: 0, echoZ: 0, blink: 0, surge: 0, rush: 0, dragon: 0
+        momentum: 0, echo: 0, echoX: 0, echoZ: 0, blink: 0, surge: 0, rush: 0, dragon: 0, buzz: 0
       };
       hero.pad = { t: 0, hp: 0, mp: 0 };
       hero.st.upgrade(entry.human && champion !== "lyra" ? 2 : 0);
@@ -2381,9 +2506,10 @@ const start = items => {
     const moveSpeedOf = hero => {
       const multiplier = 1 + (hero.b.ms > 0 ? hero.b.msM * hero.b.ms / 3 : 0) + (hero.b.ult > 0 ? hero.b.ultMs : 0)
         + (hero.b.blink > 0 ? ECHO_SPEED : 0) + hero.b.momentum * MOMENTUM_SPEED + (hero.b.surge > 0 ? SURGE_SPEED : 0);
-      return (hero.st.ms * multiplier + (hero.b.rush > 0 ? RUSH_SPEED : 0)) * slowFactor(hero);
+      const pursuit = hero.chasing && hasPassive(hero, "Relentless Pursuit") ? PURSUIT_SPEED : 0;
+      return (hero.st.ms * multiplier + (hero.b.rush > 0 ? RUSH_SPEED : 0) + pursuit) * slowFactor(hero);
     };
-    const apOf = hero => (hero.st.ap + hero.b.momentum * MOMENTUM_AP + (hero.b.dragon > 0 ? DRAGON_AP : 0)) * (1 + (hero.b.ult > 0 ? hero.b.ultAp : 0));
+    const apOf = hero => (hero.st.ap + hero.b.momentum * MOMENTUM_AP + (hero.b.dragon > 0 ? DRAGON_AP : 0) + (hero.b.buzz > 0 ? BUZZ_AP : 0)) * (1 + (hero.b.ult > 0 ? hero.b.ultAp : 0));
 
     function boltImpact(bolt, target) {
       const hero = bolt.src;
@@ -2502,6 +2628,11 @@ const start = items => {
       stats.setCd(slot, cooldown);
       hero.reveal = REVEAL_TIME;
       castTable[hero.champion][slot](hero, rank, tx, tz, { cooldown, recast });
+      // Arcane Buzz: every cast trims the other basic abilities' cooldowns and grants bonus AP.
+      if (hasPassive(hero, "Arcane Buzz")) {
+        for (let other = 0; other < 3; other++) if (other !== slot) stats.setCd(other, Math.max(0, stats.cd(other) - BUZZ_TRIM));
+        hero.b.buzz = BUZZ_TIME; emit("ring", hero.x, hero.z, 2.8, 0x38bdf8, .35);
+      }
     }
 
     function dashStep(hero, dt) {
@@ -2590,11 +2721,25 @@ const start = items => {
         damage = damage * (1.85 + .12 * (rank - 1)) + 15 + 12 * rank; hero.b.edge = 0;
       } else if (crit) damage *= hasPassive(hero, "Overlord") ? OVERLORD_CRIT : CRIT_MULTIPLIER;
       if (hasPassive(hero, "Heavy Impact")) damage += HEAVY_IMPACT_DAMAGE;
+      // Rending Blow: bonus damage from the target's missing health.
+      if (hasPassive(hero, "Rending Blow")) damage += Math.min(REND_CAP, Math.max(0, maxOf(target) - hpOf(target)) * REND_RATIO);
+      // Stick & Rend: consecutive hits on the same target stack bonus damage.
+      if (hasPassive(hero, "Stick & Rend")) {
+        hero.rend = hero.rend && hero.rend.id === target.id ? { id: target.id, count: Math.min(STICK_REND_MAX, hero.rend.count + 1) } : { id: target.id, count: 1 };
+        damage += STICK_REND_DAMAGE * hero.rend.count;
+      }
       hero.cd = 1 / attackSpeedOf(hero); faceToward(hero, target.x, target.z); emit("swing", hero.id);
       const phaseBolt = () => {
         if (!hasPassive(hero, "Phase Bolt") || ++hero.phaseCount % 3) return;
         shoot(hero, target, stats.ad * PHASE_BOLT_RATIO, 0x22d3ee, false, 46);
         emit("sound", 900, .06, "triangle", .08, -300);
+      };
+      // Tempest Volley: every 4th basic attack fires homing bolts at the target and up to two nearby enemies.
+      const tempestVolley = () => {
+        if (!hasPassive(hero, "Tempest Volley") || ++hero.volleyCount % TEMPEST_VOLLEY_EVERY) return;
+        const extra = units.filter(other => other !== target && hostile(hero, other) && open(other) && seenBy(hero.team, other) && dist(hero, other) - other.r <= hero.range + 3).slice(0, 2);
+        [target, ...extra].forEach(victim => shoot(hero, victim, stats.ad * TEMPEST_VOLLEY_RATIO, 0xfb923c, false, 44));
+        emit("ring", hero.x, hero.z, 2.6, 0xfb923c, .3); emit("sound", 760, .1, "triangle", .1, -200);
       };
       if (hero.melee) {
         if (empowered) {
@@ -2605,7 +2750,7 @@ const start = items => {
           emit("sound", crit ? 430 : 260, .08, "sawtooth", .09, -140);
         }
         applyLifesteal(hero, hurt(target, damage, hero, crit)); stats.gainMana(AUTO_MANA);
-        phaseBolt();
+        phaseBolt(); tempestVolley();
         return;
       }
       const shotColor = hero.champion === "lyra" ? 0x67e8f9 : hero.b.as > 0 ? 0xe879f9 : 0xa78bfa;
@@ -2613,7 +2758,7 @@ const start = items => {
       main.refund = AUTO_MANA; main.basic = true;
       if (hero.b.as > 0) shoot(hero, target, damage * .3, 0xf0abfc, false, 40).basic = true;
       emit("sound", crit ? 700 : 520, .06, "square", .08, -200);
-      phaseBolt();
+      phaseBolt(); tempestVolley();
     }
     function botCast(hero, foe, distance) {
       const stats = hero.st, isHero = foe.kind === "hero", gap = distance - foe.r;
@@ -2642,7 +2787,10 @@ const start = items => {
       const stats = hero.st, side = sideOf(hero.team), home = pads[hero.team];
       for (let i = 0; i < 4; i++) if (stats.rank(i) < (i < 3 ? 6 : 3)) stats.upgrade(i);
       if (!hero.wantedItem) hero.wantedItem = ITEM_IDS[Math.random() * ITEM_IDS.length | 0];
-      if (stats.buy(hero.wantedItem)) hero.wantedItem = null;
+      // Legendaries are unique, so a bot never keeps chasing one it already owns.
+      if (ITEMS[hero.wantedItem] && ITEMS[hero.wantedItem].tier >= 2 && stats.items.includes(hero.wantedItem)) hero.wantedItem = null;
+      else if (!ITEMS[hero.wantedItem]) hero.wantedItem = null;
+      else if (stats.buy(hero.wantedItem)) hero.wantedItem = null;
       if (stats.hp < stats.maxHp * .35) hero.retreat = true;
       if (hero.retreat) {
         if (hero.champion === "lyra" && hero.b.echo > 0) cast(hero, 2);
@@ -2654,7 +2802,7 @@ const start = items => {
         || nearest(hero, 13, e => (e.kind === "minion" || e.kind === "tower" || e.kind === "core") && open(e) && reachable(hero, e));
       if (foe) {
         const d = dist(hero, foe);
-        if (d - foe.r > hero.range - (hero.melee ? .4 : 1)) moveToward(hero, foe.x, foe.z, moveSpeedOf(hero), dt);
+        if (d - foe.r > hero.range - (hero.melee ? .4 : 1)) { hero.chasing = foe.kind === "hero"; moveToward(hero, foe.x, foe.z, moveSpeedOf(hero), dt); }
         else {
           faceToward(hero, foe.x, foe.z);
           if (hero.cd <= 0) fireHero(hero, foe);
@@ -2701,8 +2849,10 @@ const start = items => {
           emit("recalled", hero.id);
         }
       } else if (hero.target && !hero.target.dead) {
-        if (dist(hero, hero.target) - hero.target.r > hero.range) moveToward(hero, hero.target.x, hero.target.z, moveSpeedOf(hero), dt);
-        else {
+        if (dist(hero, hero.target) - hero.target.r > hero.range) {
+          hero.chasing = hero.target.kind === "hero";
+          moveToward(hero, hero.target.x, hero.target.z, moveSpeedOf(hero), dt);
+        } else {
           faceToward(hero, hero.target.x, hero.target.z);
           if (hero.cd <= 0 && !locked) fireHero(hero, hero.target);
         }
@@ -2729,8 +2879,8 @@ const start = items => {
         for (let slot = 0; slot < 3; slot++) stats.setCd(slot, Math.max(0, stats.cd(slot) - dt * (hero.b.ultHaste - 1)));
       }
       if (hero.b.dragon > 0) { stats.heal(stats.maxHp * .012 * dt); stats.gainMana(stats.maxMana * .02 * dt); }
-      for (const key of ["as", "ms", "ult", "ad", "edge", "blink", "surge", "rush", "dragon"]) hero.b[key] = Math.max(0, hero.b[key] - dt);
-      hero.surgeCd = Math.max(0, hero.surgeCd - dt);
+      for (const key of ["as", "ms", "ult", "ad", "edge", "blink", "surge", "rush", "dragon", "buzz"]) hero.b[key] = Math.max(0, hero.b[key] - dt);
+      hero.surgeCd = Math.max(0, hero.surgeCd - dt); hero.stingCd = Math.max(0, hero.stingCd - dt);
       if (hero.b.charge > 0) {
         if (hero.b.charge <= dt) endDashCharge(hero); else hero.b.charge -= dt;
       }
@@ -2743,6 +2893,7 @@ const start = items => {
       }
       if (onPad(hero)) fountain(hero, dt);
       if (hero.stun > 0) return;
+      hero.chasing = false;
       if (hero.dash) dashStep(hero, dt);
       else if (hero.isBot) botThink(hero, dt);
       else controlHero(hero, dt);
@@ -2754,6 +2905,7 @@ const start = items => {
       if (command.name === "cast" && slotValid && pointValid) cast(hero, command.slot, command.x, command.z);
       if (command.name === "upgrade" && slotValid) hero.st.upgrade(command.slot);
       if (command.name === "buy" && !hero.dead && onPad(hero)) hero.st.buy(command.item);
+      if (command.name === "sell" && !hero.dead && onPad(hero)) hero.st.sell(command.item);
       if (hero.dead || over) return;
       if (command.name === "move" && pointValid) {
         hero.moveTo = { x: clamp(command.x, -W, W), z: clamp(command.z, -98, 98) };
@@ -2880,7 +3032,7 @@ const start = items => {
     const $h = selector => hud.querySelector(selector);
     const shopEl = $h("#a-shop"), shopBody = $h("#a-shopbody"), minimap = $h("#a-mm"), miniCtx = minimap.getContext("2d"), tooltip = $h("#a-tip"), bannerEl = $h("#a-announce"), scoreEl = $h("#a-tab");
     const abilitySlots = [...hud.querySelectorAll(".a-slot")], itemSlots = [...hud.querySelectorAll(".a-item")];
-    let shopButtons = [], scoreVisible = false, scoreSignature = "";
+    let shopCards = [], sellRow = null, sellSignature = "", scoreVisible = false, scoreSignature = "";
     const openShop = () => { if (!player.dead && onPad(player)) shopEl.style.display = "block"; };
     const closeShop = () => { shopEl.style.display = "none"; };
     $h("#a-shopx").onclick = e => { e.currentTarget.blur(); closeShop(); };
@@ -2934,27 +3086,47 @@ const start = items => {
       return item ? `${item.name}\n${describeItem(item).join("\n")}` : "Empty item slot";
     }));
 
-    const shopButtonMarkup = id => {
+    // Each shop card: the item button, plus (Tier 2 only) component ownership and a Quick Buy button.
+    const shopCardMarkup = id => {
       const item = ITEMS[id];
-      const passive = item.passive ? `<span class=a-passive>${item.passive}: ${item.passiveText}</span>` : "";
-      const recipe = item.buildsFrom.length ? `<span class=a-recipe>${recipeText(item)}</span>` : "";
-      return `<button data-b="${id}"><img src="${itemIconUri(id)}" alt="" draggable="false"><span><b style="color:${item.color}">${item.name}</b><em>${item.price}g</em>${describeStats(item).join("<br>")}${passive}${recipe}</span></button>`;
+      const passive = item.passive ? `<span class=a-passive>${esc(item.passive)}: ${esc(item.passiveText)}</span>` : "";
+      const extras = item.buildsFrom.length ? `<div class=a-comps></div><button class=a-qbtn data-q="${id}"></button>` : "";
+      return `<div class=a-shopcard data-card="${id}"><button data-b="${id}"><img src="${itemIconUri(id)}" alt="" draggable="false"><span><b style="color:${item.color}">${esc(item.name)}</b><em>${item.price}g</em>${describeStats(item).join("<br>")}${passive}</span></button>${extras}</div>`;
     };
-    // Tier 1 components first, then the Tier 2 legendaries that are crafted from them.
+    // Your items (sell row) first, then Tier 1 components, then the Tier 2 legendaries that are crafted from them.
     function rebuildShop() {
-      shopBody.innerHTML = [[1, "TIER 1 · COMPONENTS"], [2, "TIER 2 · LEGENDARY ITEMS"]].map(([tier, title]) => {
+      const sellMarkup = `<div class=a-tier>YOUR ITEMS · CLICK TO SELL FOR ${Math.round(SELL_RATIO * 100)}% GOLD (FOUNTAIN ONLY)</div><div id=a-sellrow class=a-sellrow></div>`;
+      shopBody.innerHTML = sellMarkup + [[1, "TIER 1 · COMPONENTS"], [2, "TIER 2 · LEGENDARY ITEMS (ONE COPY EACH)"]].map(([tier, title]) => {
         const ids = ITEM_IDS.filter(id => ITEMS[id].tier === tier);
-        return ids.length ? `<div class=a-tier>${title}</div><div class=a-shopgrid>${ids.map(shopButtonMarkup).join("")}</div>` : "";
+        return ids.length ? `<div class=a-tier>${title}</div><div class=a-shopgrid>${ids.map(shopCardMarkup).join("")}</div>` : "";
       }).join("");
-      shopButtons = [...shopEl.querySelectorAll("button[data-b]")];
-      shopButtons.forEach(button => {
+      sellRow = shopEl.querySelector("#a-sellrow"); sellSignature = "";
+      shopCards = [...shopEl.querySelectorAll(".a-shopcard")];
+      shopCards.forEach(card => {
+        const button = card.querySelector("button[data-b]");
         button.onclick = () => {
           button.blur();
           const id = button.dataset.b, stats = player.st, plan = craftPlan(stats.items, id);
-          if (stats.gold >= plan.cost && stats.items.length - plan.used.length < MAX_ITEMS && onPad(player) && !player.dead) beep(700, .1, "triangle");
+          const owned = ITEMS[id].tier >= 2 && stats.items.includes(id);
+          if (!owned && stats.gold >= plan.cost && stats.items.length - plan.used.length < MAX_ITEMS && onPad(player) && !player.dead) beep(700, .1, "triangle");
           issue({ name: "buy", item: id });
         };
+        const quick = card.querySelector("button[data-q]");
+        if (quick) quick.onclick = () => {
+          quick.blur();
+          const stats = player.st, step = quickStep(stats.items, stats.gold, quick.dataset.q);
+          if (step.action === "buy" && onPad(player) && !player.dead) {
+            beep(700, .1, "triangle");
+            issue({ name: "buy", item: step.item });
+          }
+        };
       });
+      sellRow.onclick = e => {
+        const button = e.target.closest("button[data-s]");
+        if (!button || player.dead || !onPad(player)) return;
+        beep(420, .12, "triangle", .1, -120);
+        issue({ name: "sell", item: button.dataset.s });
+      };
     }
     rebuildShop();
     hud.addEventListener("mousedown", e => { if (e.button === 2) aiming = null; });
@@ -2979,11 +3151,12 @@ const start = items => {
         if (unit.dead || !unit.root.visible) continue;
         const max = maxOf(unit), hp = clamp(hpOf(unit), 0, max);
         if (!(max > 0) || !(hp > 0)) continue;
-        barVector.set(unit.x, unit.h + .8, unit.z).project(camera);
+        barVector.set(unit.x, unit.h + .8 + (unit.flight || 0) * FLIGHT_HEIGHT, unit.z).project(camera);
         if (barVector.z >= 1 || barVector.z < -1 || Math.abs(barVector.x) > 1.15 || Math.abs(barVector.y) > 1.15) continue;
         const barWidth = (unit.variant === "dragon" ? 160 : widths[unit.kind] || 44) * scale, barHeight = (unit.kind === "hero" ? 9 : 6) * scale;
         const x = (barVector.x * .5 + .5) * w - barWidth / 2, y = (-barVector.y * .5 + .5) * h;
         const fill = unit === player ? "#22d3ee" : unit.team === player.team ? "#22c55e" : unit.team === 2 ? "#facc15" : "#dc143c";
+        const fortified = unit.kind === "tower" && time < EARLY_TOWER_TIME;
         barCtx.fillStyle = "#05060a"; barCtx.fillRect(x - 1.5, y - 1.5, barWidth + 3, barHeight + 3);
         barCtx.fillStyle = "#1c1d27"; barCtx.fillRect(x, y, barWidth, barHeight);
         barCtx.fillStyle = fill; barCtx.fillRect(x, y, barWidth * hp / max, barHeight);
@@ -2991,6 +3164,10 @@ const start = items => {
         if (barWidth / (max / SEGMENT_HP) >= 3) {
           barCtx.fillStyle = "rgba(0,0,0,.8)";
           for (let v = SEGMENT_HP; v < max; v += SEGMENT_HP) barCtx.fillRect(x + barWidth * v / max - .5, y, 1, barHeight);
+        }
+        if (fortified) {
+          barCtx.lineWidth = 2; barCtx.strokeStyle = "#93c5fd";
+          barCtx.strokeRect(x - 1.5, y - 1.5, barWidth + 3, barHeight + 3);
         }
 
         let topY = y - 6 * scale;
@@ -3011,6 +3188,11 @@ const start = items => {
         }
         if (unit === player && unit.stealth) {
           barCtx.fillStyle = "#c4b5fd"; barCtx.fillText("STEALTHED", x + barWidth / 2, topY - 4 * scale);
+          topY -= 14 * scale;
+        }
+        if (fortified) {
+          barCtx.fillStyle = "#93c5fd";
+          barCtx.fillText(`🛡 FORTIFIED -60% · ${clock(EARLY_TOWER_TIME - time)}`, x + barWidth / 2, topY - 4 * scale);
           topY -= 14 * scale;
         }
 
@@ -3040,7 +3222,7 @@ const start = items => {
       miniCtx.clearRect(0, 0, 200, 120); miniCtx.beginPath();
       outline.forEach((p, i) => (i ? miniCtx.lineTo(mapX(p[0]), mapZ(p[1])) : miniCtx.moveTo(mapX(p[0]), mapZ(p[1]))));
       miniCtx.closePath(); miniCtx.strokeStyle = "#8b5cf6"; miniCtx.lineWidth = 1; miniCtx.stroke();
-      miniCtx.strokeStyle = "#3b3d55"; miniCtx.lineWidth = 2;
+      miniCtx.strokeStyle = "#3b3d55"; miniCtx.lineWidth = 3;
       for (const lane of [-1, 1]) {
         miniCtx.beginPath();
         for (let x = -CORE_X; x <= CORE_X; x += 15) miniCtx[x === -CORE_X ? "moveTo" : "lineTo"](mapX(x), mapZ(lane * laneZ(x)));
@@ -3048,7 +3230,7 @@ const start = items => {
       }
       miniCtx.strokeStyle = "#f59e0b88"; miniCtx.lineWidth = 1; miniCtx.beginPath(); miniCtx.arc(mapX(0), mapZ(0), 6, 0, 6.29); miniCtx.stroke();
 
-      // Fog of War shroud: dark overlay with soft holes around allied vision sources.
+      // Minimap vision cutouts: unseen areas are dimmed, using the same radii as computeVision.
       miniFogCtx.globalCompositeOperation = "source-over"; miniFogCtx.clearRect(0, 0, 200, 120);
       miniFogCtx.fillStyle = "rgba(3,4,10,.68)"; miniFogCtx.fillRect(0, 0, 200, 120);
       miniFogCtx.globalCompositeOperation = "destination-out";
@@ -3091,7 +3273,7 @@ const start = items => {
       const minutes = String(Math.floor(time / 60)).padStart(2, "0"), seconds = String(Math.floor(time % 60)).padStart(2, "0");
       const dragonAlive = units.some(unit => unit.variant === "dragon" && !unit.dead), eta = Math.ceil(dragonIn);
       const dragonText = dragonAlive ? "DRAGON ALIVE" : `DRAGON ${Math.floor(eta / 60)}:${String(eta % 60).padStart(2, "0")}`;
-      $h("#a-top").textContent = `${minutes}:${seconds}   ${dragonText}` + (player.stealth ? "   STEALTHED" : "") + (locked ? "   TAMPER LOCK" : "") + pingText() + (player.dead ? `   Respawn ${Math.ceil(Math.max(0, player.respawn))}s` : "");
+      $h("#a-top").textContent = `${minutes}:${seconds}   ${dragonText}` + (time < EARLY_TOWER_TIME ? "   TURRET ARMOR" : "") + (player.stealth ? "   STEALTHED" : "") + (locked ? "   TAMPER LOCK" : "") + pingText() + (player.dead ? `   Respawn ${Math.ceil(Math.max(0, player.respawn))}s` : "");
 
       abilitySlots.forEach((slotEl, i) => {
         const box = slotEl.querySelector(".a-ab"), rank = stats.rank(i), maxRank = i === 3 ? 3 : 6, cooldown = stats.cd(i);
@@ -3111,7 +3293,7 @@ const start = items => {
         } else if (overdrive > 0) {
           badge.style.display = "block"; badge.textContent = `${overdrive.toFixed(1)}s`;
         } else if (i === 0 && player.champion === "lyra" && player.b.momentum > 0) {
-          badge.style.display = "block"; badge.textContent = `x${player.b.momentum}`;
+          badge.style.display = "block"; badge.textContent = player.b.momentum >= FLIGHT_STACKS ? `FLY x${player.b.momentum}` : `x${player.b.momentum}`;
         } else badge.style.display = "none";
       });
 
@@ -3129,14 +3311,41 @@ const start = items => {
         }
       });
       const atPad = !player.dead && onPad(player);
-      shopButtons.forEach(button => {
-        const id = button.dataset.b;
-        if (!ITEMS[id]) return;
+      shopCards.forEach(card => {
+        const id = card.dataset.card, item = ITEMS[id];
+        if (!item) return;
+        const owned = item.tier >= 2 && equipped.includes(id);
         const plan = craftPlan(equipped, id), slotFree = equipped.length - plan.used.length < MAX_ITEMS;
-        button.classList.toggle("off", !(atPad && slotFree && stats.gold >= plan.cost));
-        const priceEl = button.querySelector("em"), label = plan.used.length ? `${plan.cost}g (${plan.used.length} owned)` : `${ITEMS[id].price}g`;
+        const main = card.querySelector("button[data-b]");
+        main.classList.toggle("off", owned || !(atPad && slotFree && stats.gold >= plan.cost));
+        const priceEl = main.querySelector("em");
+        const label = owned ? "OWNED" : plan.used.length ? `${plan.cost}g (${plan.used.length} owned)` : `${item.price}g`;
         if (priceEl.dataset.v !== label) { priceEl.dataset.v = label; priceEl.textContent = label; }
+        const comps = card.querySelector(".a-comps"), quick = card.querySelector("button[data-q]");
+        if (!comps || !quick) return;
+        const markup = owned
+          ? `<span class=own>✔ OWNED (one copy per hero)</span>`
+          : componentStatus(equipped, id).map(entry => entry.owned
+            ? `<span class=own>✔ ${esc(ITEMS[entry.id].name)} OWNED</span>`
+            : `<span class=need>✖ ${esc(ITEMS[entry.id].name)} NEEDED (${ITEMS[entry.id].price}g)</span>`).join("<br>");
+        if (comps.dataset.v !== markup) { comps.dataset.v = markup; comps.innerHTML = markup; }
+        const step = quickStep(equipped, stats.gold, id);
+        const text = step.action === "owned" ? "OWNED"
+          : step.action === "buy" ? (step.item === id ? `QUICK BUY: complete item (${step.cost}g)` : `QUICK BUY: ${ITEMS[step.item].name} (${step.cost}g)`)
+            : step.action === "full" ? "INVENTORY FULL" : `NEED ${step.cost}g`;
+        if (quick.dataset.v !== text) { quick.dataset.v = text; quick.textContent = text; }
+        quick.classList.toggle("off", step.action !== "buy" || !atPad);
       });
+      if (sellRow) {
+        const signature = (atPad ? "1" : "0") + equipped.join(",");
+        if (signature !== sellSignature) {
+          sellSignature = signature;
+          sellRow.innerHTML = equipped.length
+            ? equipped.map(id => ITEMS[id]
+              ? `<button data-s="${id}" class="${atPad ? "" : "off"}" title="Sell for ${Math.round(ITEMS[id].price * SELL_RATIO)}g">${esc(ITEMS[id].name)} +${Math.round(ITEMS[id].price * SELL_RATIO)}g</button>` : "").join("")
+            : `<span class=a-lempty>No items to sell</span>`;
+        }
+      }
       if (!atPad) closeShop();
       if (scoreVisible) updateScoreboard();
     }
@@ -3503,13 +3712,19 @@ const start = items => {
     function animateHeroBody(hero, dt, walkPhase, swingAmp) {
       const { rig } = hero, lyra = hero.champion === "lyra";
       if (rig.hipBase === undefined) rig.hipBase = rig.hips.position.y;
-      const legSwing = walkPhase * (lyra ? .25 : .9);
-      rig.legs[0].rotation.x = legSwing; rig.legs[1].rotation.x = -legSwing;
-      rig.hips.position.y = rig.hipBase + Math.abs(Math.sin(hero.stride)) * swingAmp * .1 + (lyra ? .15 + Math.sin(animTime * 2) * .12 : 0);
+      // Lyra Flight Mode: blend into a floating glide while she has 25+ Astral Momentum stacks.
+      const flightGoal = lyra && !hero.dead && hero.b.momentum >= FLIGHT_STACKS ? 1 : 0;
+      hero.flight = (hero.flight || 0) + (flightGoal - (hero.flight || 0)) * Math.min(1, dt * 5);
+      const flight = lyra ? hero.flight : 0, grounded = 1 - flight;
+      const legSwing = walkPhase * (lyra ? .25 : .9) * grounded;
+      rig.legs[0].rotation.x = legSwing + flight * (.35 + Math.sin(animTime * 3) * .12);
+      rig.legs[1].rotation.x = -legSwing + flight * (.35 + Math.sin(animTime * 3 + 1.2) * .12);
+      rig.hips.position.y = rig.hipBase + Math.abs(Math.sin(hero.stride)) * swingAmp * .1 * grounded
+        + (lyra ? .15 * grounded + Math.sin(animTime * 2) * .12 + flight * (FLIGHT_HEIGHT + Math.sin(animTime * 2.4) * .22) : 0);
       rig.hips.rotation.z = hero.stun > 0 ? Math.sin(animTime * 28) * .07 : 0;
 
-      let lean = Math.min(hero.vel, 10) * .012, twist = 0;
-      let leftArm = -walkPhase * .8, rightArm = walkPhase * .8, leftSpread = 0, rightSpread = 0;
+      let lean = Math.min(hero.vel, 10) * .012 + flight * (.2 + Math.min(hero.vel, 10) * .02), twist = 0;
+      let leftArm = -walkPhase * .8 * grounded, rightArm = walkPhase * .8 * grounded, leftSpread = -flight * .5, rightSpread = flight * .5;
       const dashing = isClient ? hero.dashing : !!hero.dash;
       if (dashing || hero.dashFx > 0) { lean = .7; leftArm = rightArm = .9; }
       if (hero.cleave > 0) {
@@ -3524,14 +3739,20 @@ const start = items => {
       rig.torso.rotation.set(lean, twist, 0);
       rig.arms[0].rotation.set(leftArm, 0, leftSpread); rig.arms[1].rotation.set(rightArm, 0, rightSpread);
 
-      rig.cape.rotation.x = Math.min(.9, .08 + hero.vel * .05);
+      rig.cape.rotation.x = Math.min(.9, .08 + hero.vel * .05 + flight * .35);
       rig.capeTail.rotation.x = rig.cape.rotation.x * .6 + Math.sin(animTime * 4 + hero.id) * .1;
       if (rig.muzzle) rig.muzzle.visible = hero.kick > .12;
       if (lyra) {
         rig.halo.rotation.z += dt * 1.5;
-        rig.motes.rotation.y += dt * 1.2; rig.motes.position.y = 2.6 + Math.sin(animTime * 2) * .15;
-        rig.orb.scale.setScalar(1 + Math.sin(animTime * 4) * .1);
+        rig.motes.rotation.y += dt * 1.2; rig.motes.position.y = 2.6 + Math.sin(animTime * 2) * .15 + flight * 1.2;
+        rig.orb.scale.setScalar(1 + Math.sin(animTime * 4) * .1 + flight * .15);
         rig.orbRings.forEach((band, i) => { band.rotation.x += dt * (i ? -2.4 : 2.4); band.rotation.y += dt * 1.6; });
+        rig.wings.forEach((wing, i) => {
+          const side = i ? 1 : -1;
+          wing.visible = flight > .04;
+          wing.scale.setScalar(.4 + .6 * flight);
+          wing.rotation.z = side * (.15 + Math.sin(animTime * 5 + i) * .25);
+        });
       }
     }
 
@@ -3641,6 +3862,16 @@ const start = items => {
         }
       }
 
+      // Flight mode ground shadow and aura ring under a hovering Lyra.
+      if (fxState.flightAura) {
+        const lift = hero.flight || 0;
+        fxState.flightAura.visible = lift > .05;
+        if (lift > .05) {
+          fxState.flightAura.rotation.y += dt * 1.2;
+          fxState.flightAura.scale.setScalar((.7 + lift * .5) * (1 + Math.sin(animTime * 3) * .05));
+        }
+      }
+
       if (!lyra) return;
       const echoActive = buffs.echo > 0 && !hero.dead && !hero.fogHidden;
       if (echoActive && !fxState.clone) fxState.clone = createEchoClone();
@@ -3708,28 +3939,6 @@ const start = items => {
       camera.position.set(camX + shakeX, zoom * .82, camZ + zoom * .5 + shakeZ);
       camera.lookAt(camX, 0, camZ); camera.updateMatrixWorld();
       sun.position.set(camX + 40, 90, camZ + 30); sun.target.position.set(camX, 0, camZ); sun.target.updateMatrixWorld();
-    }
-
-    function updateFog(dt) {
-      fogTimer -= dt;
-      if (fogTimer > 0) return;
-      fogTimer = .14;
-      const width = fogCanvas.width, height = fogCanvas.height, scaleX = width / FOG_W, scaleY = height / FOG_H;
-      fogCtx.globalCompositeOperation = "source-over"; fogCtx.clearRect(0, 0, width, height);
-      fogCtx.fillStyle = "rgba(3,4,10,.72)"; fogCtx.fillRect(0, 0, width, height);
-      fogCtx.globalCompositeOperation = "destination-out";
-      for (const unit of units) {
-        const range = VISION_RANGE[unit.kind];
-        if (!range || unit.dead || unit.team !== player.team) continue;
-        fogCtx.save();
-        fogCtx.translate((unit.x + FOG_W / 2) * scaleX, (unit.z + FOG_H / 2) * scaleY); fogCtx.scale(scaleX, scaleY);
-        const gradient = fogCtx.createRadialGradient(0, 0, range * .55, 0, 0, range);
-        gradient.addColorStop(0, "rgba(0,0,0,1)"); gradient.addColorStop(1, "rgba(0,0,0,0)");
-        fogCtx.fillStyle = gradient; fogCtx.beginPath(); fogCtx.arc(0, 0, range, 0, Math.PI * 2); fogCtx.fill();
-        fogCtx.restore();
-      }
-      fogCtx.globalCompositeOperation = "source-over";
-      fogTexture.needsUpdate = true;
     }
 
     function updateLights() {
@@ -3800,7 +4009,6 @@ const start = items => {
 
       updateCamera(dt);
       updatePreviews(dt);
-      updateFog(dt);
       updateLights();
 
       for (let i = floats.length - 1; i >= 0; i--) {
